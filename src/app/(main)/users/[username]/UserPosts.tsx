@@ -10,6 +10,7 @@ import {
   Search,
   X,
   Eye,
+  Star,
 } from "lucide-react";
 import Image from "next/image";
 import { useState, useMemo } from "react";
@@ -84,6 +85,8 @@ function ProductCard({
       (v: any) => v.stock > 0
     );
 
+  const reviewsCount = post._count?.comments || 0;
+
   return (
     <motion.div
       initial={{
@@ -151,20 +154,12 @@ function ProductCard({
           </div>
         )}
 
-        {/* VUES + LIKES */}
+        {/* NOMBRE DE VUES UNIQUEMENT */}
         <div className="absolute bottom-2 left-2 flex items-center gap-1.5">
-
-          {/* NOMBRE DE VUES */}
-          <div className="bg-black/60 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full backdrop-blur-sm flex items-center gap-1">
+          <div className="bg-black/65 text-white text-[9px] font-bold px-2 py-0.5 rounded-full backdrop-blur-sm flex items-center gap-1">
             <Eye className="size-3" />
-            {post.views || 0}
+            {(post.views || 0).toLocaleString()}
           </div>
-
-          {/* NOMBRE DE LIKES */}
-          <div className="bg-black/60 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full backdrop-blur-sm flex items-center gap-1">
-            ❤️ {post._count?.likes || 0}
-          </div>
-
         </div>
       </div>
 
@@ -174,11 +169,11 @@ function ProductCard({
           {productName || "Article"}
         </p>
 
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-1">
 
           <span
             className={cn(
-              "text-[12px] font-black",
+              "text-[12px] font-black truncate",
               isAvailable
                 ? "text-emerald-600"
                 : "text-muted-foreground line-through"
@@ -191,8 +186,9 @@ function ProductCard({
               : "—"}
           </span>
 
-          <span className="text-[9px] text-muted-foreground font-bold">
-            {post._count?.comments || 0} 💬
+          <span className="inline-flex items-center gap-1 text-[9px] text-muted-foreground font-bold shrink-0">
+            <Star className="size-3 text-amber-400 fill-amber-400" />
+            {reviewsCount} {reviewsCount > 1 ? "Avis" : "Avis"}
           </span>
 
         </div>

@@ -3,7 +3,8 @@
 import { useSession } from "@/app/(main)/SessionProvider";
 import { cn, formatRelativeDate } from "@/lib/utils";
 import {
-  MessageCircle,
+  Eye,
+  Star,
   ShieldCheck,
   MapPin,
   UserPlus,
@@ -26,7 +27,6 @@ import Comments from "../comments/Comments";
 import UserAvatar from "../UserAvatar";
 import UserTooltip from "../UserTooltip";
 import BookmarkButton from "./BookmarkButton";
-import LikeButton from "./LikeButton";
 import PostMoreButton from "./PostMoreButton";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import {
@@ -305,10 +305,10 @@ export default function Post({
   const hasTrackedView = useRef(false);
 
   const { user: loggedInUser } = useSession();
-  const router = useRouter();
   const { toast } = useToast();
   const isDesktop = useMediaQuery("(min-width: 768px)");
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const en = lang === "en";
 
   const {
     productName,
@@ -553,6 +553,8 @@ export default function Post({
     }
   };
 
+  const reviewsCount = post._count?.comments || 0;
+
   return (
     <article
       ref={postRef}
@@ -683,26 +685,26 @@ export default function Post({
       {/* Actions */}
       <div className="px-4 pt-0.5">
         <div className="flex items-center justify-between pt-1 border-t border-border/40">
-          <div className="flex items-center gap-4">
-            <LikeButton
-              postId={post.id}
-              initialState={{
-                likes: post._count.likes,
-                isLikedByUser: post.likes.some(
-                  (l: { userId: string | undefined }) =>
-                    l.userId === loggedInUser?.id,
-                ),
-              }}
-            />
+          <div className="flex items-center gap-3.5 sm:gap-4">
+            {/* ✅ Nombre de vues (remplace LikeButton) */}
+            <div
+              className="flex items-center gap-1.5 text-muted-foreground select-none"
+              title={en ? "Views" : "Vues"}
+            >
+              <Eye className="size-4 text-[#4a90e2]" />
+              <span className="text-xs font-bold text-foreground">
+                {(post.views || 0).toLocaleString()}
+              </span>
+            </div>
 
-            {/* ✅ Icône de commentaires style Facebook (MessageCircle) */}
+            {/* ✅ Bouton Avis (remplace l'icône de commentaire) */}
             {isDesktop ? (
               <Sheet>
                 <SheetTrigger asChild>
-                  <button className="flex items-center gap-1.5 outline-none group/btn transition-transform active:scale-95">
-                    <MessageCircle className="size-4 text-muted-foreground group-hover/btn:text-[#4a90e2] transition-colors" />
-                    <span className="text-xs font-bold text-muted-foreground group-hover/btn:text-foreground">
-                      {post._count.comments}
+                  <button className="flex items-center gap-1.5 outline-none group/btn transition-transform active:scale-95 bg-muted/60 hover:bg-[#4a90e2]/10 px-2.5 py-1 rounded-full border border-border/60">
+                    <Star className="size-3.5 text-amber-500 fill-amber-500" />
+                    <span className="text-xs font-extrabold text-foreground group-hover/btn:text-[#4a90e2] transition-colors">
+                      {en ? "Reviews" : "Avis"} ({reviewsCount})
                     </span>
                   </button>
                 </SheetTrigger>
@@ -717,10 +719,10 @@ export default function Post({
             ) : (
               <Drawer>
                 <DrawerTrigger asChild>
-                  <button className="flex items-center gap-1.5 outline-none transition-transform active:scale-95">
-                    <MessageCircle className="size-4 text-muted-foreground" />
-                    <span className="text-xs font-bold text-muted-foreground">
-                      {post._count.comments}
+                  <button className="flex items-center gap-1.5 outline-none transition-transform active:scale-95 bg-muted/60 hover:bg-[#4a90e2]/10 px-2.5 py-1 rounded-full border border-border/60">
+                    <Star className="size-3.5 text-amber-500 fill-amber-500" />
+                    <span className="text-xs font-extrabold text-foreground">
+                      {en ? "Reviews" : "Avis"} ({reviewsCount})
                     </span>
                   </button>
                 </DrawerTrigger>
@@ -741,7 +743,7 @@ export default function Post({
               }}
             />
 
-            {/* ✅ Bouton de partage positionné juste à côté de l'icône Favori */}
+            {/* ✅ Bouton de partage */}
             <button
               onClick={handleShare}
               title="Partager le produit"

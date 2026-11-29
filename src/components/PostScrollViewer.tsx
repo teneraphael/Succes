@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useCallback } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Star } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import Post from "@/components/posts/Post";
 
@@ -43,7 +43,9 @@ export default function PostScrollViewer({
 
   useEffect(() => {
     document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = ""; };
+    return () => {
+      document.body.style.overflow = "";
+    };
   }, []);
 
   useEffect(() => {
@@ -63,15 +65,21 @@ export default function PostScrollViewer({
           entries.forEach((entry) => {
             if (entry.isIntersecting) {
               setCurrentIndex(index);
-              if (index >= posts.length - 3 && hasMore && !loadMoreTriggered.current) {
+              if (
+                index >= posts.length - 3 &&
+                hasMore &&
+                !loadMoreTriggered.current
+              ) {
                 loadMoreTriggered.current = true;
                 onLoadMore?.();
-                setTimeout(() => { loadMoreTriggered.current = false; }, 2000);
+                setTimeout(() => {
+                  loadMoreTriggered.current = false;
+                }, 2000);
               }
             }
           });
         },
-        { threshold: 0.6 }
+        { threshold: 0.6 },
       );
       observer.observe(el);
       observers.push(observer);
@@ -90,6 +98,9 @@ export default function PostScrollViewer({
     lastScrollTop.current = scrollTop;
   }, []);
 
+  const activePost = posts[currentIndex];
+  const activeReviewsCount = activePost?._count?.comments || 0;
+
   return (
     <AnimatePresence>
       <motion.div
@@ -100,7 +111,7 @@ export default function PostScrollViewer({
         className="fixed inset-0 z-50 bg-background flex flex-col"
         style={{ height: "100dvh" }}
       >
-        {/* ✅ Header */}
+        {/* En-tête */}
         <div className="shrink-0 flex items-center gap-3 px-4 py-3 bg-background/90 backdrop-blur-md border-b border-border/40 z-10">
           <button
             onClick={onClose}
@@ -108,15 +119,24 @@ export default function PostScrollViewer({
           >
             <ArrowLeft className="size-5 text-foreground" />
           </button>
+
           <span className="text-sm font-black uppercase tracking-widest text-foreground">
             Produits
           </span>
+
+          {activePost && (
+            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-600 border border-amber-500/20">
+              <Star className="size-3 fill-amber-500 text-amber-500" />
+              {activeReviewsCount} Avis
+            </span>
+          )}
+
           <span className="ml-auto text-[10px] font-black text-muted-foreground">
             {currentIndex + 1} / {posts.length}
           </span>
         </div>
 
-        {/* ✅ Container scroll snap */}
+        {/* Container scroll snap */}
         <div
           ref={containerRef}
           onScroll={handleScroll}
@@ -131,7 +151,9 @@ export default function PostScrollViewer({
           {posts.map((post, index) => (
             <div
               key={post.id}
-              ref={(el) => { postRefs.current[index] = el; }}
+              ref={(el) => {
+                postRefs.current[index] = el;
+              }}
               style={{
                 scrollSnapAlign: "start",
                 scrollSnapStop: "always",
@@ -139,12 +161,11 @@ export default function PostScrollViewer({
               }}
               className="flex flex-col items-center justify-center overflow-y-auto"
             >
-              {/* ✅ CORRECTION : Ajout de max-w-[480px] pour limiter la largeur sur desktop */}
               <div className="w-full max-w-[480px]">
-  <div className="rounded-2xl overflow-hidden">
-    <Post post={post} fullWidth />
-  </div>
-</div>
+                <div className="rounded-2xl overflow-hidden">
+                  <Post post={post} fullWidth />
+                </div>
+              </div>
             </div>
           ))}
 
@@ -170,7 +191,7 @@ export default function PostScrollViewer({
           )}
         </div>
 
-        {/* ✅ Indicateurs */}
+        {/* Indicateurs */}
         {posts.length > 1 && (
           <div className="shrink-0 flex items-center justify-center gap-1.5 py-2 bg-background/80 border-t border-border/30">
             {posts.slice(0, Math.min(posts.length, 7)).map((_, i) => (

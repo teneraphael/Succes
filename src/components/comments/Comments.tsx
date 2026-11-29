@@ -3,7 +3,7 @@
 import kyInstance from "@/lib/ky";
 import { CommentsPage, PostData } from "@/lib/types";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Loader2, MessageCircle } from "lucide-react";
+import { Loader2, Star } from "lucide-react";
 import { useState } from "react";
 import Comment from "./Comment";
 import CommentInput from "./CommentInput";
@@ -18,7 +18,8 @@ interface CommentsProps {
 
 export default function Comments({ post }: CommentsProps) {
   const { user } = useSession();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const en = lang === "en";
   const [replyTarget, setReplyTarget] = useState<string | null>(null);
   const isDesktop = useMediaQuery("(min-width: 768px)");
 
@@ -38,7 +39,7 @@ export default function Comments({ post }: CommentsProps) {
         pages: [...data.pages].reverse(),
         pageParams: [...data.pageParams].reverse(),
       }),
-      // ✅ 3 tentatives + cache 5 min pour la résilience réseau
+      // 3 tentatives + cache 5 min pour la résilience réseau
       retry: 3,
       staleTime: 1000 * 60 * 5,
     });
@@ -47,17 +48,19 @@ export default function Comments({ post }: CommentsProps) {
   const mainComments = allComments.filter((c) => !c.content.startsWith("@"));
   const replyComments = allComments.filter((c) => c.content.startsWith("@"));
 
+  const reviewsCount = post._count?.comments ?? allComments.length;
+
   return (
     <div className="flex flex-col h-full max-h-[85vh] md:max-h-full bg-background overflow-hidden">
 
-      {/* ✅ Header mobile traduit */}
+      {/* Header mobile */}
       {!isDesktop && (
         <div className="border-b border-border/40 px-4 py-3 text-center shrink-0 bg-background">
           <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-muted" />
           <div className="flex items-center justify-center gap-2">
-            <MessageCircle className="size-4 text-[#4a90e2]" />
+            <Star className="size-4 text-amber-500 fill-amber-500" />
             <span className="text-sm font-black uppercase tracking-tight text-foreground">
-              {t.comments}
+              {en ? "Reviews" : "Avis"} ({reviewsCount})
             </span>
           </div>
         </div>
@@ -66,7 +69,7 @@ export default function Comments({ post }: CommentsProps) {
       {/* Zone scrollable */}
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-1 bg-background">
 
-        {/* ✅ Bouton charger plus traduit */}
+        {/* Bouton charger plus */}
         {hasNextPage && (
           <button
             disabled={isFetching}
@@ -96,19 +99,19 @@ export default function Comments({ post }: CommentsProps) {
           </div>
         )}
 
-        {/* ✅ État vide traduit */}
+        {/* État vide */}
         {status === "success" && !allComments.length && (
           <div className="flex flex-col items-center justify-center py-14 gap-3">
-            <div className="size-12 rounded-2xl bg-[#4a90e2]/10 border border-[#4a90e2]/20 flex items-center justify-center">
-              <MessageCircle className="size-5 text-[#4a90e2]" />
+            <div className="size-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center">
+              <Star className="size-5 text-amber-500 fill-amber-500" />
             </div>
-            <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">
-              {t.first_comment}
+            <p className="text-xs font-black uppercase tracking-widest text-muted-foreground text-center">
+              {en ? "No reviews yet — be the first!" : "Aucun avis pour l'instant"}
             </p>
           </div>
         )}
 
-        {/* Liste commentaires */}
+        {/* Liste des avis */}
         <div className="space-y-1">
           {mainComments.map((mainComment) => {
             const associatedReplies = replyComments.filter((r) =>
@@ -135,17 +138,16 @@ export default function Comments({ post }: CommentsProps) {
             onClearReply={() => setReplyTarget(null)}
           />
         ) : (
-          // ✅ Invite connexion traduite
           <div className="px-4 py-3 border-t border-border/40 bg-[#4a90e2]/5 text-center">
             <p className="text-xs text-muted-foreground font-medium">
-              {t.login_to_comment.split("Sign in").join("")}
+              {en ? "Please " : "Veuillez "}
               <Link
                 href="/login"
                 className="text-[#4a90e2] font-black hover:underline uppercase tracking-tight italic mx-1"
               >
                 {t.login}
               </Link>
-              {t.login_to_comment.includes("to join") ? "to join the discussion." : "pour participer à la discussion."}
+              {en ? "to leave a review." : "pour laisser un avis."}
             </p>
           </div>
         )}
