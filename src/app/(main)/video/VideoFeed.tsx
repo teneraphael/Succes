@@ -54,9 +54,15 @@ export default function VideoFeed() {
         <div className="size-14 rounded-2xl bg-[#4a90e2]/10 border border-[#4a90e2]/20 flex items-center justify-center">
           <VideoOff className="size-6 text-[#4a90e2]" />
         </div>
-        <p className="text-sm font-bold text-foreground">Impossible de charger les vidéos.</p>
+        <p className="text-sm font-bold text-foreground">Impossible de charger les vidéos produits.</p>
         <p className="text-xs text-muted-foreground">Vérifiez votre connexion Internet, puis réessayez.</p>
-        <button type="button" onClick={() => refetch()} className="rounded-xl bg-primary px-5 py-2 text-sm font-bold text-primary-foreground">Réessayer</button>
+        <button
+          type="button"
+          onClick={() => refetch()}
+          className="rounded-xl bg-primary px-5 py-2 text-sm font-bold text-primary-foreground"
+        >
+          Réessayer
+        </button>
       </div>
     );
   }
@@ -72,16 +78,16 @@ export default function VideoFeed() {
         </div>
         <div className="space-y-1.5">
           <p className="font-black text-foreground text-sm uppercase tracking-tight">
-            Aucune vidéo disponible
+            Aucune vidéo produit disponible
           </p>
-          <p className="text-xs text-muted-foreground font-medium max-w-[220px] leading-relaxed mx-auto">
-            Les vidéos de la communauté apparaîtront ici.
+          <p className="text-xs text-muted-foreground font-medium max-w-[240px] leading-relaxed mx-auto">
+            Les présentations vidéo de nos vendeurs apparaîtront ici.
           </p>
         </div>
         <div className="flex items-center gap-2 px-4 py-2 bg-[#4a90e2]/5 border border-[#4a90e2]/10 rounded-full">
           <div className="size-1.5 rounded-full bg-[#6ab344] animate-pulse" />
           <span className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">
-            DealCity Vidéos
+            DealCity Catalogue Vidéo
           </span>
         </div>
       </div>
@@ -94,7 +100,9 @@ export default function VideoFeed() {
       className="space-y-4 sm:space-y-6 pb-6"
     >
       {posts.map((post) => {
-        const videoAttachment = post.attachments?.find((m: any) => m.type === "VIDEO") || post.attachments?.[0];
+        const videoAttachment =
+          post.attachments?.find((m: any) => m.type === "VIDEO") ||
+          post.attachments?.[0];
         if (!videoAttachment) return null;
 
         return (
@@ -102,7 +110,11 @@ export default function VideoFeed() {
             key={post.id}
             post={post}
             src={videoAttachment.url}
-            poster={post.thumbnailUrl || videoAttachment.settings?.thumbnailUrl || undefined}
+            poster={
+              post.thumbnailUrl ||
+              videoAttachment.settings?.thumbnailUrl ||
+              undefined
+            }
           />
         );
       })}
@@ -111,7 +123,7 @@ export default function VideoFeed() {
         <div className="flex items-center justify-center gap-2 py-6">
           <Loader2 className="size-5 animate-spin text-[#4a90e2]" />
           <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-            Chargement de plus de vidéos...
+            Chargement d&apos;autres vidéos produits...
           </span>
         </div>
       )}
