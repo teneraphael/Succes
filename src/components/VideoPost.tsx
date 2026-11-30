@@ -13,7 +13,8 @@ import {
   VolumeX,
   ShieldCheck,
   MapPin,
-  MessageCircle,
+  Eye,
+  Star,
   Share2,
 } from "lucide-react";
 import { useLanguage } from "@/components/LanguageProvider";
@@ -22,7 +23,6 @@ import Link from "next/link";
 import UserAvatar from "./UserAvatar";
 import UserTooltip from "./UserTooltip";
 import BookmarkButton from "./posts/BookmarkButton";
-import LikeButton from "./posts/LikeButton";
 import PostMoreButton from "./posts/PostMoreButton";
 import Comments from "./comments/Comments";
 import {
@@ -51,7 +51,16 @@ const MUTE_EVENT = "video-global-mute-change";
 const PLAY_EVENT = "dealcity-video-playing";
 
 const extractInfo = (content: string) => {
-  if (!content) return { productName: null, price: null, priceType: null, cleanDescription: null, whatsappNumber: null, location: null };
+  if (!content) {
+    return {
+      productName: null,
+      price: null,
+      priceType: null,
+      cleanDescription: null,
+      whatsappNumber: null,
+      location: null,
+    };
+  }
   const productMatch = content.match(/PRODUIT\s*:\s*([^\n]+)/i);
   const priceMatch = content.match(/PRIX\s*:\s*([\d\s,._]+)\s*FCFA\s*\(([^)]+)\)/i);
   const simplePriceMatch = content.match(/PRIX\s*:\s*([\d\s,._]+)\s*FCFA/i);
@@ -73,7 +82,10 @@ const extractInfo = (content: string) => {
   };
 };
 
-async function trackInteraction(postId: string, type: "VIEW" | "CHAT" | "FAVORITE" | "SHARE") {
+async function trackInteraction(
+  postId: string,
+  type: "VIEW" | "CHAT" | "FAVORITE" | "SHARE",
+) {
   try {
     await fetch("/api/posts/track", {
       method: "POST",
@@ -98,6 +110,8 @@ export default function VideoPost({
   const playerRef = useRef<HTMLDivElement>(null);
   const visible = useRef(false);
   const manuallyPaused = useRef(false);
+  const hasTrackedView = useRef(false);
+
   const { lang } = useLanguage();
   const en = lang === "en";
   const { user: loggedInUser } = useSession();
@@ -122,6 +136,7 @@ export default function VideoPost({
 
   const currentPrice = defaultPrice || "0";
   const isAvailable = (post?.stock ?? 1) > 0;
+  const reviewsCount = post?._count?.comments || 0;
 
   const tryAutoplay = useCallback(() => {
     const video = videoRef.current;
@@ -153,16 +168,35 @@ export default function VideoPost({
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
+
+    let viewTimeout: ReturnType<typeof setTimeout> | null = null;
+
     const observer = new IntersectionObserver(
       ([entry]) => {
         visible.current =
           entry.isIntersecting && entry.intersectionRatio >= 0.5;
-        if (visible.current) tryAutoplay();
-        else video.pause();
+        if (visible.current) {
+          tryAutoplay();
+          if (post?.id && !hasTrackedView.current && !viewTimeout) {
+            viewTimeout = setTimeout(() => {
+              if (!hasTrackedView.current) {
+                hasTrackedView.current = true;
+                trackInteraction(post.id, "VIEW");
+              }
+            }, 2000);
+          }
+        } else {
+          video.pause();
+          if (viewTimeout) {
+            clearTimeout(viewTimeout);
+            viewTimeout = null;
+          }
+        }
       },
       { threshold: [0, 0.5] },
     );
     observer.observe(video);
+
     const onVisibility = () => {
       if (document.hidden) video.pause();
       else tryAutoplay();
@@ -173,17 +207,20 @@ export default function VideoPost({
       if ((event as CustomEvent<HTMLVideoElement>).detail !== video)
         video.pause();
     };
+
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener(MUTE_EVENT, onMute);
     window.addEventListener(PLAY_EVENT, onOtherPlay);
+
     return () => {
+      if (viewTimeout) clearTimeout(viewTimeout);
       observer.disconnect();
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener(MUTE_EVENT, onMute);
       window.removeEventListener(PLAY_EVENT, onOtherPlay);
       video.pause();
     };
-  }, [src, tryAutoplay]);
+  }, [src, post?.id, tryAutoplay]);
 
   const togglePlayback = async () => {
     const video = videoRef.current;
@@ -214,11 +251,15 @@ export default function VideoPost({
 
   const handleWhatsApp = useCallback(async () => {
     if (!post) return;
-    const number = whatsappNumber || post.user?.phoneNumber || post.user?.phone || "";
+    const number =
+      whatsappNumber || post.user?.phoneNumber || post.user?.phone || "";
     if (!number) return;
 
     trackInteraction(post.id, "CHAT");
-    const origin = typeof window !== "undefined" ? window.location.origin : "https://dealcity.app";
+    const origin =
+      typeof window !== "undefined"
+        ? window.location.origin
+        : "https://dealcity.app";
     const postUrl = `${origin}/posts/${post.id}`;
 
     const lines = [
@@ -235,23 +276,31 @@ export default function VideoPost({
     ];
 
     const cleanNumber = number.replace(/\D/g, "");
-    window.open(`https://wa.me/${cleanNumber}?text=${encodeURIComponent(lines.join("\n"))}`, "_blank");
+    window.open(
+      `https://wa.me/${cleanNumber}?text=${encodeURIComponent(lines.join("\n"))}`,
+      "_blank",
+    );
   }, [post, whatsappNumber, productName, currentPrice]);
 
   const handleShare = async () => {
     if (!post) return;
     trackInteraction(post.id, "SHARE");
-    const origin = typeof window !== "undefined" ? window.location.origin : "https://dealcity.app";
+    const origin =
+      typeof window !== "undefined"
+        ? window.location.origin
+        : "https://dealcity.app";
     const postUrl = `${origin}/posts/${post.id}`;
 
     if (navigator.share) {
       try {
         await navigator.share({
           title: productName || "DealCity Vidéo",
-          text: cleanDescription?.slice(0, 100) || "Découvrez cette vidéo sur DealCity !",
+          text:
+            cleanDescription?.slice(0, 100) ||
+            "Découvrez cette vidéo sur DealCity !",
           url: postUrl,
         });
-      } catch (err) {}
+      } catch {}
     } else {
       await navigator.clipboard.writeText(postUrl);
     }
@@ -265,9 +314,8 @@ export default function VideoPost({
       ref={playerRef}
       className={cn(
         "group/video relative isolate w-full overflow-hidden bg-black text-white select-none",
-        // Plein écran immersif mobile, ajusté pour PC
         "h-[88vh] sm:h-[780px] max-h-[92vh] sm:rounded-3xl max-w-xl mx-auto my-0 sm:my-3 shadow-xl",
-        className
+        className,
       )}
       style={style}
       onClick={togglePlayback}
@@ -335,19 +383,33 @@ export default function VideoPost({
       {/* 4. Vendeur et options en haut */}
       {post && (
         <div className="absolute top-0 inset-x-0 p-3.5 sm:p-4 flex justify-between items-center z-20">
-          <div className="flex items-center gap-2.5 min-w-0 pointer-events-auto" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="flex items-center gap-2.5 min-w-0 pointer-events-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             <UserTooltip user={post.user}>
-              <Link href={`/users/${post.user.username}`} className="transition-transform active:scale-95 block shrink-0">
-                <UserAvatar avatarUrl={post.user.avatarUrl} className="ring-2 ring-white/50 size-10 shadow-lg" />
+              <Link
+                href={`/users/${post.user.username}`}
+                className="transition-transform active:scale-95 block shrink-0"
+              >
+                <UserAvatar
+                  avatarUrl={post.user.avatarUrl}
+                  className="ring-2 ring-white/50 size-10 shadow-lg"
+                />
               </Link>
             </UserTooltip>
 
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
-                <Link href={`/users/${post.user.username}`} className="font-bold text-sm tracking-tight text-white hover:underline truncate drop-shadow">
+                <Link
+                  href={`/users/${post.user.username}`}
+                  className="font-bold text-sm tracking-tight text-white hover:underline truncate drop-shadow"
+                >
                   {post.user.displayName}
                 </Link>
-                {post.user.isVerified && <ShieldCheck className="size-4 text-[#4a90e2] fill-current shrink-0" />}
+                {post.user.isVerified && (
+                  <ShieldCheck className="size-4 text-[#4a90e2] fill-current shrink-0" />
+                )}
               </div>
               <span className="text-[9px] text-white/80 font-bold uppercase tracking-widest bg-black/40 px-2 py-0.5 rounded-full backdrop-blur-md inline-block mt-0.5 border border-white/10">
                 Vidéo
@@ -355,7 +417,10 @@ export default function VideoPost({
             </div>
           </div>
 
-          <div className="pointer-events-auto bg-black/40 backdrop-blur-md rounded-xl p-1 text-white shadow-md border border-white/10" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="pointer-events-auto bg-black/40 backdrop-blur-md rounded-xl p-1 text-white shadow-md border border-white/10"
+            onClick={(e) => e.stopPropagation()}
+          >
             <PostMoreButton post={post} />
           </div>
         </div>
@@ -363,13 +428,20 @@ export default function VideoPost({
 
       {/* 5. Chargement / Erreur */}
       {isLoading && !hasError && (
-        <div role="status" className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+        <div
+          role="status"
+          className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
+        >
           <Loader2 className="size-10 animate-spin text-white" />
         </div>
       )}
 
       {hasError && (
-        <div role="alert" className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-zinc-950/90 px-6 text-center" onClick={(e) => e.stopPropagation()}>
+        <div
+          role="alert"
+          className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-zinc-950/90 px-6 text-center"
+          onClick={(e) => e.stopPropagation()}
+        >
           <AlertCircle className="size-9 text-white/70" />
           <p className="text-sm">Impossible de charger cette vidéo.</p>
           <button
@@ -388,7 +460,10 @@ export default function VideoPost({
       )}
 
       {/* 6. Zone d'actions et informations en bas */}
-      <div className="absolute inset-x-0 bottom-0 z-30 px-3.5 pb-3.5 pt-6 sm:px-5 flex flex-col justify-end space-y-2.5" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="absolute inset-x-0 bottom-0 z-30 px-3.5 pb-3.5 pt-6 sm:px-5 flex flex-col justify-end space-y-2.5"
+        onClick={(e) => e.stopPropagation()}
+      >
         {post && (
           <div className="flex items-end justify-between gap-3">
             <div className="space-y-1.5 flex-1 min-w-0">
@@ -408,7 +483,10 @@ export default function VideoPost({
             {currentPrice && (
               <div className="text-right whitespace-nowrap shrink-0">
                 <span className="text-lg sm:text-xl font-black tracking-tighter px-3.5 py-1 rounded-xl block shadow-xl transform -rotate-1 border border-white/40 text-white bg-[#6ab344]/95 backdrop-blur-md">
-                  {currentPrice} <span className="text-[10px] font-bold tracking-normal">FCFA</span>
+                  {currentPrice}{" "}
+                  <span className="text-[10px] font-bold tracking-normal">
+                    FCFA
+                  </span>
                 </span>
               </div>
             )}
@@ -426,7 +504,13 @@ export default function VideoPost({
                 onClick={() => setShowFullDesc(!showFullDesc)}
                 className="text-[11px] font-bold text-[#4a90e2] mt-0.5 hover:underline"
               >
-                {showFullDesc ? (en ? "See less" : "Voir moins") : (en ? "See more" : "Voir plus")}
+                {showFullDesc
+                  ? en
+                    ? "See less"
+                    : "Voir moins"
+                  : en
+                    ? "See more"
+                    : "Voir plus"}
               </button>
             )}
           </div>
@@ -451,9 +535,9 @@ export default function VideoPost({
           />
         )}
 
-        {/* Barre d'actions d'interaction */}
+        {/* Barre d'actions d'interaction : Vues + Avis + Favori + Partage */}
         <div className="flex items-center justify-between pt-1">
-          <div className="flex items-center gap-3 sm:gap-4">
+          <div className="flex items-center gap-3 sm:gap-3.5">
             <button
               type="button"
               onClick={togglePlayback}
@@ -461,27 +545,35 @@ export default function VideoPost({
               aria-label={isPlaying ? "Pause" : "Lecture"}
               className={controlClass}
             >
-              {isPlaying ? <Pause className="size-5 fill-white" /> : <Play className="size-5 fill-white" />}
+              {isPlaying ? (
+                <Pause className="size-5 fill-white" />
+              ) : (
+                <Play className="size-5 fill-white" />
+              )}
             </button>
 
             {post && (
               <>
-                <div className="text-white">
-                  <LikeButton
-                    postId={post.id}
-                    initialState={{
-                      likes: post._count?.likes || 0,
-                      isLikedByUser: post.likes?.some((l: any) => l.userId === loggedInUser?.id) || false,
-                    }}
-                  />
+                {/* Nombre de vues (remplace LikeButton) */}
+                <div
+                  className="flex items-center gap-1.5 text-white/95 select-none"
+                  title={en ? "Views" : "Vues"}
+                >
+                  <Eye className="size-4 text-[#4a90e2]" />
+                  <span className="text-xs font-bold">
+                    {(post.views || 0).toLocaleString()}
+                  </span>
                 </div>
 
+                {/* Bouton Avis (remplace l'icône commentaire) */}
                 {isDesktop ? (
                   <Sheet>
                     <SheetTrigger asChild>
-                      <button className="flex items-center gap-1.5 text-white outline-none group/btn transition-transform active:scale-95">
-                        <MessageCircle className="size-5 group-hover/btn:text-[#4a90e2] transition-colors" />
-                        <span className="text-xs font-bold">{post._count?.comments || 0}</span>
+                      <button className="flex items-center gap-1.5 text-white outline-none group/btn transition-transform active:scale-95 bg-white/15 hover:bg-white/25 px-2.5 py-1 rounded-full backdrop-blur-md border border-white/20">
+                        <Star className="size-3.5 text-amber-400 fill-amber-400" />
+                        <span className="text-xs font-extrabold">
+                          {en ? "Reviews" : "Avis"} ({reviewsCount})
+                        </span>
                       </button>
                     </SheetTrigger>
                     <SheetContent side="right" className="p-0 sm:max-w-[450px]">
@@ -491,9 +583,11 @@ export default function VideoPost({
                 ) : (
                   <Drawer>
                     <DrawerTrigger asChild>
-                      <button className="flex items-center gap-1.5 text-white outline-none transition-transform active:scale-95">
-                        <MessageCircle className="size-5" />
-                        <span className="text-xs font-bold">{post._count?.comments || 0}</span>
+                      <button className="flex items-center gap-1.5 text-white outline-none transition-transform active:scale-95 bg-white/15 hover:bg-white/25 px-2.5 py-1 rounded-full backdrop-blur-md border border-white/20">
+                        <Star className="size-3.5 text-amber-400 fill-amber-400" />
+                        <span className="text-xs font-extrabold">
+                          {en ? "Reviews" : "Avis"} ({reviewsCount})
+                        </span>
                       </button>
                     </DrawerTrigger>
                     <DrawerContent className="max-h-[85vh]">
@@ -506,7 +600,10 @@ export default function VideoPost({
                   <BookmarkButton
                     postId={post.id}
                     initialState={{
-                      isBookmarkedByUser: post.bookmarks?.some((b: any) => b.userId === loggedInUser?.id) || false,
+                      isBookmarkedByUser:
+                        post.bookmarks?.some(
+                          (b: any) => b.userId === loggedInUser?.id,
+                        ) || false,
                     }}
                   />
                 </div>
@@ -537,7 +634,11 @@ export default function VideoPost({
                   );
                 }}
               >
-                {isMuted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}
+                {isMuted ? (
+                  <VolumeX className="size-5" />
+                ) : (
+                  <Volume2 className="size-5" />
+                )}
               </button>
             )}
 
@@ -557,7 +658,11 @@ export default function VideoPost({
                 disabled={!isAvailable}
                 className="p-2.5 rounded-xl transition-all flex items-center justify-center bg-[#25D366] hover:bg-[#20b858] text-white shadow-lg active:scale-95"
               >
-                <svg viewBox="0 0 24 24" className="size-5 fill-current shrink-0" xmlns="http://www.w3.org/2000/svg">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="size-5 fill-current shrink-0"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
                   <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
                 </svg>
               </button>
