@@ -12,6 +12,7 @@ import { useToast } from "@/components/ui/use-toast";
 type Product = {
   id: string; content: string; stock: number; price?: number;
   user: { id: string; displayName: string };
+  variantsUnavailable?: boolean;
   variants?: { id: string; combinations: unknown; price: number | null; stock: number }[];
 };
 export default function OrderButton({ post, selectedAttributes }: { post: Product; selectedAttributes?: Record<string,string> }) {
@@ -29,7 +30,7 @@ export default function OrderButton({ post, selectedAttributes }: { post: Produc
   const purchasable = (v: NonNullable<Product["variants"]>[number]) => v.stock > 0 && (v.price ?? productPrice(post)) > 0;
   const stock = variants.length ? variant?.stock ?? 0 : post.stock;
   const price = variant?.price ?? productPrice(post);
-  const available = (variants.length ? variants.some(purchasable) : post.stock > 0 && price > 0);
+  const available = !post.variantsUnavailable && (variants.length ? variants.some(purchasable) : post.stock > 0 && price > 0);
   function show() {
     const match = variants.find(v => purchasable(v) && selectedAttributes && Object.entries(selectedAttributes).length &&
       Object.entries(selectedAttributes).every(([k,val]) => (v.combinations as Record<string,string>)[k] === val));
@@ -46,9 +47,9 @@ export default function OrderButton({ post, selectedAttributes }: { post: Produc
     else toast({ description: en ? "Added to cart." : "Article ajouté au panier." });
   }
   return <>
-    <button type="button" onClick={show} disabled={!available || user?.id === post.user.id}
+    <button type="button" onClick={show} disabled={!available || user?.id === post.user.id} title={post.variantsUnavailable ? (en ? "Ordering temporarily unavailable" : "Commande temporairement indisponible") : undefined}
       className="flex shrink-0 items-center gap-1.5 rounded-xl bg-[#6ab344] px-2.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#5a9a38] disabled:opacity-50">
-      <ShoppingCart className="size-4" /><span>{en ? "Order" : "Commander"}</span>
+      <ShoppingCart className="size-4" /><span>{post.variantsUnavailable ? (en ? "Unavailable" : "Indisponible") : (en ? "Order" : "Commander")}</span>
     </button>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-h-[90dvh] w-[calc(100%-1rem)] overflow-y-auto rounded-2xl p-4 sm:p-6">

@@ -1,7 +1,10 @@
 import { PrismaClient } from "@prisma/client";
+import { postVariantReadFallback } from "./post-variant-fallback";
 
 const prismaClientSingleton = () => {
-  return new PrismaClient();
+  const client = new PrismaClient();
+  client.$use(postVariantReadFallback);
+  return client;
 };
 
 declare global {
