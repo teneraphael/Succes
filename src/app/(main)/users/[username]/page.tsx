@@ -39,7 +39,7 @@ const getUser = cache(async (username: string, loggedInUserId: string) => {
     select: {
       ...getUserDataSelect(loggedInUserId),
       themeColor: true,
-      posts: { select: { _count: { select: { interactions: { where: { type: "CHAT" } } } } } }
+
     },
   });
   if (!user) notFound();
@@ -145,7 +145,7 @@ export default async function Page(props: PageProps) {
 }
 
 interface UserProfileProps {
-  user: UserData & { coverUrl?: string | null; themeColor?: string | null; posts: { _count: { interactions: number } }[] };
+  user: UserData & { coverUrl?: string | null; themeColor?: string | null };
   loggedInUserId: string;
   isOwner: boolean;
 }
@@ -162,9 +162,7 @@ async function UserProfile({ user, loggedInUserId, isOwner }: UserProfileProps) 
   const isAdmin = user.username.toLowerCase() === "dealcity";
   const dateFormatted = formatDate(user.createdAt, "MMMM yyyy", { locale: fr });
 
-  const totalWhatsAppClicks = user.posts?.reduce((acc, currentPost) => {
-    return acc + (currentPost._count?.interactions || 0);
-  }, 0) || 0;
+  const totalOrders = user._count.sales;
 
   return (
     <>
@@ -327,7 +325,7 @@ async function UserProfile({ user, loggedInUserId, isOwner }: UserProfileProps) 
           <ProfileStats
             postsCount={user._count.posts} 
             followersNode={<FollowerCount userId={user.id} initialState={followerInfo} />}
-            salesCount={totalWhatsAppClicks}
+            salesCount={totalOrders}
           />
 
           {/* Bouton Publier */}

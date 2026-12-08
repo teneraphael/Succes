@@ -127,6 +127,8 @@ model OrderItem {
   order        Order   @relation(fields: [orderId], references: [id])
   post         Post    @relation(fields: [productId], references: [id])
   optionsLabel String?
+  variantId    String?
+  variant      ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
 }
 
 model DeliveryRequest {
@@ -273,6 +275,8 @@ model Post {
   stock               Int               @default(0)
   price               Int               @default(0)
   orderItems          OrderItem[]
+  attributes          ProductAttribute[]
+  variants            ProductVariant[]
   city                String? // Rendu optionnel avec ?
   neighborhood        String?
   reports             Report[]
@@ -282,6 +286,25 @@ model Post {
   @@index([createdAt, id])
   @@index([city, createdAt, id])
   @@map("posts")
+}
+
+model ProductAttribute {
+  id       String   @id @default(cuid())
+  postId   String
+  name     String
+  values   String[]
+  post     Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+}
+
+model ProductVariant {
+  id           String      @id @default(cuid())
+  postId       String
+  combinations Json
+  price        Int?
+  stock        Int         @default(0)
+  sku          String?
+  post         Post        @relation(fields: [postId], references: [id], onDelete: Cascade)
+  orderItems   OrderItem[]
 }
 
 model Media {

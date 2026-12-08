@@ -10,9 +10,9 @@ import { useDropzone } from "@uploadthing/react";
 import {
   Camera, Loader2, X,
   Tag, Banknote, Sparkles, Zap,
-  SlidersHorizontal, Check, Type, Phone, MapPin, Building2, Sliders,
+  SlidersHorizontal, Check, Type, Plus, MapPin, Building2, Sliders,
 } from "lucide-react";
-import { useRef, useState, useEffect } from "react";
+import { useRef, useState, useEffect, useMemo } from "react";
 import { useSubmitPostMutation } from "./mutations";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui/use-toast";
@@ -23,6 +23,7 @@ import {
   SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { useLanguage } from "@/components/LanguageProvider";
+import { generateCombinations, variantKey, optionsLabel } from "@/lib/product-options";
 import { POST_CATEGORIES } from "@/lib/post-categories";
 import { canPublishForSeller } from "@/lib/seller-creator-access";
 
@@ -169,7 +170,25 @@ export default function PostEditor() {
   const [price, setPrice] = useState("");
   const [priceType, setPriceType] = useState("Prix taxer / Discutable");
   const [stock, setStock] = useState("1");
-  const [phone, setPhone] = useState("");
+  const [attributeRows, setAttributeRows] = useState<{ name: string; values: string }[]>([]);
+  const [variantDetails, setVariantDetails] = useState<Record<string, { price: string; stock: string }>>({});
+  const attributes = useMemo(() => attributeRows.map(row => ({
+    name: row.name.trim(), values: row.values.split(",").map(v => v.trim()).filter(Boolean),
+  })), [attributeRows]);
+  const validAttributes = attributes.every(a => a.name && a.values.length && new Set(a.values.map(v => v.toLowerCase())).size === a.values.length) &&
+    new Set(attributes.map(a => a.name.toLowerCase())).size === attributes.length;
+  const combinations = useMemo(() => {
+    if (!validAttributes) return null;
+    try { return generateCombinations(attributes); } catch { return null; }
+  }, [attributes, validAttributes]);
+  const variants = (combinations ?? []).map(combination => {
+    const details = variantDetails[variantKey(combination)];
+    return { combinations: combination, price: Number(details?.price ?? price), stock: Number(details?.stock ?? 0) };
+  });
+  const totalVariantStock = variants.reduce((sum, variant) => sum + variant.stock, 0);
+  const validVariants = combinations !== null && variants.every(v =>
+    Number.isInteger(v.price) && v.price > 0 && Number.isInteger(v.stock) && v.stock >= 0
+  );
   const [city, setCity] = useState("");
   const [neighborhood, setNeighborhood] = useState("");
   const [targetUserId, setTargetUserId] = useState("me");
@@ -242,7 +261,8 @@ export default function PostEditor() {
         setCategory(draft.category || "");
         setPrice(draft.price || "");
         setPriceType(draft.priceType || "Prix taxer / Discutable");
-        setPhone(draft.phone || "");
+        setAttributeRows(draft.attributeRows || []);
+        setVariantDetails(draft.variantDetails || {});
         setStock(draft.stock || "1");
         setCity(draft.city || "");
         setNeighborhood(draft.neighborhood || "");
@@ -259,24 +279,22 @@ export default function PostEditor() {
     const save = () => {
       try {
         sessionStorage.setItem(draftKey, JSON.stringify({
-          productName, category, price, priceType, phone, stock, city, neighborhood,
+          productName, category, price, priceType, attributeRows, variantDetails, stock, city, neighborhood,
           targetUserId, description: descriptionDraft,
         }));
       } catch {}
     };
     save();
-  }, [draftReady, draftKey, productName, category, price, priceType, phone, stock, city, neighborhood, targetUserId, descriptionDraft]);
+  }, [draftReady, draftKey, productName, category, price, priceType, attributeRows, variantDetails, stock, city, neighborhood, targetUserId, descriptionDraft]);
 
   const description = editor?.getText({ blockSeparator: "\n" }) || "";
 
   const isFormValid =
     productName.trim() !== "" &&
     category !== "" &&
-    price.trim() !== "" &&
+    Number.isInteger(Number(price)) && Number(price) > 0 &&
     priceType.trim() !== "" &&
-    stock.trim() !== "" &&
-    parseInt(stock) >= 0 &&
-    phone.trim() !== "" &&
+    (attributeRows.length > 0 ? validVariants : stock.trim() !== "" && Number.isInteger(Number(stock)) && Number(stock) >= 0) &&
     city.trim() !== "" &&
     neighborhood.trim() !== "";
 
@@ -286,21 +304,23 @@ export default function PostEditor() {
     const formattedCity = city.trim();
     const formattedNeighborhood = neighborhood.trim();
 
-    const stockInfo = `\n QUANTITÉ GLOBALE : ${stock}`;
-    const whatsappInfo = phone ? `\n WHATSAPP : ${phone}` : "";
+    const finalStock = variants.length ? totalVariantStock : Number(stock);
+    const finalPrice = variants.length ? Math.min(...variants.map(v => v.price)) : Number(price);
+    const stockInfo = `\n QUANTITÉ GLOBALE : ${finalStock}`;
     const locationInfo = `\n LOCALISATION : ${formattedNeighborhood}, ${formattedCity}`;
 
     mutation.mutate(
       {
-        content: ` PRODUIT : ${productName}\n PRIX : ${price} FCFA (${priceType})${stockInfo}${whatsappInfo}${locationInfo}\n\n DESCRIPTION :\n${description}`,
+        content: ` PRODUIT : ${productName}\n PRIX : ${finalPrice} FCFA (${priceType})${stockInfo}${locationInfo}\n\n DESCRIPTION :\n${description}`,
         category,
         mediaIds: attachments.map((a: any) => a.mediaId).filter(Boolean) as string[],
-        stock: parseInt(stock),
+        stock: finalStock,
         city: formattedCity,
         neighborhood: formattedNeighborhood,
         targetUserId: isAdmin && targetUserId !== "me" ? targetUserId : undefined,
-        attributes: [],
-      } as any,
+        attributes,
+        variants,
+      },
       {
         onSuccess: () => {
           try { sessionStorage.removeItem(draftKey); } catch {}
@@ -310,7 +330,8 @@ export default function PostEditor() {
           setCategory("");
           setPrice("");
           setPriceType("Prix taxer / Discutable");
-          setPhone("");
+          setAttributeRows([]);
+          setVariantDetails({});
           setStock("1");
           setCity("");
           setNeighborhood("");
@@ -419,16 +440,6 @@ export default function PostEditor() {
           </Select>
         </div>
 
-        <div className="relative">
-          <Phone className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-          <input
-            placeholder={t.whatsapp_number}
-            type="tel"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            className="w-full h-12 pl-12 rounded-2xl bg-[#f8faff] dark:bg-zinc-800/50 border border-[#4a90e2]/10 focus:border-[#4a90e2]/30 focus:ring-2 focus:ring-[#4a90e2]/8 outline-none transition-all text-sm font-semibold"
-          />
-        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -469,7 +480,8 @@ export default function PostEditor() {
             placeholder={t.stock}
             type="number"
             min="0"
-            value={stock}
+            value={attributeRows.length ? totalVariantStock : stock}
+            disabled={attributeRows.length > 0}
             onChange={(e) => setStock(e.target.value)}
             className="w-full h-12 px-4 rounded-2xl bg-[#f8faff] dark:bg-zinc-800/50 border border-[#4a90e2]/10 focus:border-[#4a90e2]/30 outline-none transition-all text-sm font-black text-center"
           />
@@ -478,6 +490,34 @@ export default function PostEditor() {
           </span>
         </div>
       </div>
+
+      <section className="rounded-2xl border border-border/60 p-4 space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div><h2 className="font-bold">Variantes du produit</h2><p className="text-xs text-muted-foreground">Couleur, taille, modèle, capacité… (facultatif)</p></div>
+          <button type="button" disabled={attributeRows.length >= 5} onClick={() => setAttributeRows(rows => [...rows, { name: "", values: "" }])} className="flex items-center gap-1 text-sm font-bold text-[#4a90e2] disabled:opacity-50"><Plus className="size-4" /> Option</button>
+        </div>
+        {attributeRows.map((row, index) => (
+          <div key={index} className="grid grid-cols-[1fr_auto] sm:grid-cols-[1fr_2fr_auto] gap-2">
+            <input aria-label="Nom de l’option" placeholder="Ex. Couleur" value={row.name} onChange={e => setAttributeRows(rows => rows.map((r,i) => i === index ? { ...r, name: e.target.value } : r))} className="rounded-lg border bg-background px-3 py-2 text-sm min-w-0" />
+            <input aria-label="Valeurs séparées par des virgules" placeholder="Ex. Noir, Bleu, Rouge" value={row.values} onChange={e => setAttributeRows(rows => rows.map((r,i) => i === index ? { ...r, values: e.target.value } : r))} className="rounded-lg border bg-background px-3 py-2 text-sm min-w-0 col-start-1 sm:col-start-auto" />
+            <button type="button" aria-label="Supprimer l’option" onClick={() => setAttributeRows(rows => rows.filter((_,i) => i !== index))} className="row-start-1 col-start-2 sm:row-start-auto sm:col-start-auto p-2 text-muted-foreground"><X className="size-4" /></button>
+          </div>
+        ))}
+        {combinations === null && <p className="text-xs text-red-600">Complétez les options sans doublons (100 combinaisons maximum).</p>}
+        {variants.length > 0 && <div className="space-y-2">
+          <div className="grid grid-cols-[1.5fr_1fr_1fr] gap-2 text-xs font-semibold text-muted-foreground"><span>Variante</span><span>Prix (FCFA)</span><span>Stock</span></div>
+          {variants.map(v => {
+            const key = variantKey(v.combinations);
+            const details = variantDetails[key] ?? { price, stock: "0" };
+            return <div key={key} className="grid grid-cols-[1.5fr_1fr_1fr] gap-2 items-center text-sm">
+              <span className="break-words">{optionsLabel(v.combinations)}</span>
+              <input type="number" min="1" step="1" aria-label={`Prix de ${optionsLabel(v.combinations)}`} value={details.price} onChange={e => setVariantDetails(d => ({ ...d, [key]: { ...details, price: e.target.value } }))} className="w-full rounded-lg border bg-background px-2 py-2" />
+              <input type="number" min="0" step="1" aria-label={`Stock de ${optionsLabel(v.combinations)}`} value={details.stock} onChange={e => setVariantDetails(d => ({ ...d, [key]: { ...details, stock: e.target.value } }))} className="w-full rounded-lg border bg-background px-2 py-2" />
+            </div>;
+          })}
+          <p className="text-xs text-muted-foreground">Stock total : {totalVariantStock}</p>
+        </div>}
+      </section>
 
       <div
         {...getRootProps()}

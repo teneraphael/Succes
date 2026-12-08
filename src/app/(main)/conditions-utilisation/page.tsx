@@ -11,7 +11,7 @@ export default function ConditionsUtilisation() {
       </section>
       <section>
         <h2 className="text-xl font-semibold">2. Achats entre utilisateurs</h2>
-        <p>DealCity affiche les annonces et facilite la prise de contact, notamment par WhatsApp. Le prix des produits, leur paiement et leur remise sont convenus directement entre acheteur et vendeur : DealCity ne collecte pas le paiement de ces achats sur la plateforme. Avant une transaction, vérifiez le produit, le prix, l’identité de votre interlocuteur et les modalités de remise. Les droits que la loi reconnaît aux consommateurs face aux vendeurs professionnels restent applicables.</p>
+        <p>DealCity affiche les annonces et permet de transmettre une commande au vendeur depuis le panier. Le paiement est prévu à la livraison ; DealCity ne collecte pas le paiement de ces achats sur la plateforme. Les modalités et les éventuels frais de livraison sont à convenir avec le vendeur. Avant une transaction, vérifiez le produit, le prix, l’identité de votre interlocuteur et les modalités de remise. Les droits que la loi reconnaît aux consommateurs face aux vendeurs professionnels restent applicables.</p>
       </section>
       <section>
         <h2 className="text-xl font-semibold">3. Profil vendeur</h2>

@@ -1,5 +1,7 @@
 "use server";
 
+import { extractProductPrice } from "@/lib/product-options";
+
 import { validateRequest } from "@/auth";
 import prisma from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
@@ -70,6 +72,7 @@ export async function updatePost(postId: string, content: string, republish: boo
     where: { id: postId },
     data: {
       content: content,
+      price: extractProductPrice(content) || post.price,
       // Si republish est true, on met à jour la date pour faire remonter le post
       ...(republish && { createdAt: new Date() }),
     },

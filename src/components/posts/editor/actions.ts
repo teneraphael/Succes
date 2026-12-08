@@ -7,53 +7,31 @@ import { createPostSchema } from "@/lib/validation";
 import { getPostCategory } from "@/lib/post-categories";
 import { canPublishForSeller } from "@/lib/seller-creator-access";
 
-interface DynamicAttributeInput {
-  name: string;
-  values: string[];
-}
+import { z } from "zod";
+import { extractProductPrice, generateCombinations, variantKey, type ProductAttributeInput, type VariantInput } from "@/lib/product-options";
 
 interface SubmitPostInput {
   category?: string;
   content: string;
   mediaIds: string[];
   stock: number;
-  city?: string;          // 👈 Ajouté
-  neighborhood?: string;  // 👈 Ajouté
+  city?: string;
+  neighborhood?: string;
   targetUserId?: string;
-  attributes?: DynamicAttributeInput[];
+  attributes?: ProductAttributeInput[];
+  variants?: VariantInput[];
 }
 
-function generateCombinations(attributes: DynamicAttributeInput[]) {
-  if (!attributes || attributes.length === 0) return [];
-  
-  const validAttrs = attributes.filter(attr => attr.name.trim() !== "" && attr.values.length > 0);
-  if (validAttrs.length === 0) return [];
-
-  let results: Record<string, string>[] = [{}];
-
-  for (const attr of validAttrs) {
-    const temp: Record<string, string>[] = [];
-    for (const res of results) {
-      for (const val of attr.values) {
-        temp.push({
-          ...res,
-          [attr.name.trim()]: val.trim()
-        });
-      }
-    }
-    results = temp;
-  }
-  return results;
-}
-
-function extractPriceFromContent(content: string): number {
-  const priceMatch = content.match(/\s*PRIX\s*:\s*(.*?)\s*FCFA/i);
-  if (priceMatch) {
-    const cleanPrice = priceMatch[1].replace(/\D/g, "");
-    return cleanPrice ? parseInt(cleanPrice) : 0;
-  }
-  return 0;
-}
+const integer = z.number().int().min(0).max(100000000);
+const attributesSchema = z.array(z.object({
+  name: z.string().trim().min(1).max(50),
+  values: z.array(z.string().trim().min(1).max(80)).min(1).max(20),
+})).max(5);
+const variantsSchema = z.array(z.object({
+  combinations: z.record(z.string(), z.string()),
+  price: integer.positive(),
+  stock: integer,
+})).max(100);
 
 export async function submitPost(input: SubmitPostInput) {
   const { user: loggedInUser } = await validateRequest();
@@ -76,9 +54,20 @@ export async function submitPost(input: SubmitPostInput) {
   }
   const finalAuthorId = publishingForSeller ? input.targetUserId! : loggedInUser.id;
 
-  const rawStock = input.stock !== undefined ? input.stock : 1;
-  const validatedStock = Math.max(0, Math.floor(rawStock));
-  const basePrice = extractPriceFromContent(content);
+  const attributes = attributesSchema.parse(input.attributes ?? []);
+  if (new Set(attributes.map(a => a.name.toLowerCase())).size !== attributes.length ||
+      attributes.some(a => new Set(a.values.map(v => v.toLowerCase())).size !== a.values.length)) {
+    throw new Error("Les noms et valeurs des variantes doivent être uniques.");
+  }
+  const variants = variantsSchema.parse(input.variants ?? []);
+  const expected = generateCombinations(attributes).map(variantKey);
+  if (variants.length !== expected.length || new Set(variants.map(v => variantKey(v.combinations))).size !== expected.length ||
+      variants.some(v => !expected.includes(variantKey(v.combinations)))) {
+    throw new Error("Chaque combinaison doit avoir un prix et un stock.");
+  }
+  const basePrice = variants.length ? Math.min(...variants.map(v => v.price)) : extractProductPrice(content);
+  if (!Number.isInteger(basePrice) || basePrice <= 0 || basePrice > 100000000) throw new Error("Prix invalide.");
+  const validatedStock = integer.parse(variants.length ? variants.reduce((sum, v) => sum + v.stock, 0) : input.stock);
 
   const newPost = await prisma.$transaction(async (tx) => {
     // 1. Création du Post avec la ville et le quartier
@@ -88,6 +77,7 @@ export async function submitPost(input: SubmitPostInput) {
         category: getPostCategory(input.category),
         userId: finalAuthorId,
         stock: validatedStock,
+        price: basePrice,
         city: input.city || null,                 // 👈 Enregistré en base
         neighborhood: input.neighborhood || null, // 👈 Enregistré en base
         attachments: {
@@ -96,31 +86,9 @@ export async function submitPost(input: SubmitPostInput) {
       },
     });
 
-    const validAttributes = input.attributes?.filter(attr => attr.name.trim() !== "" && attr.values.length > 0) || [];
-    
-    if (validAttributes.length > 0) {
-      // 2. Création des Attributs
-      await tx.productAttribute.createMany({
-        data: validAttributes.map(attr => ({
-          postId: post.id,
-          name: attr.name.trim(),
-          values: attr.values.map(v => v.trim()),
-        }))
-      });
-
-      // 3. Création des Variantes
-      const combinations = generateCombinations(validAttributes);
-
-      if (combinations.length > 0) {
-        await tx.productVariant.createMany({
-          data: combinations.map(combo => ({
-            postId: post.id,
-            combinations: combo as any,
-            price: basePrice,
-            stock: Math.floor(validatedStock / combinations.length) || 1,
-          }))
-        });
-      }
+    if (attributes.length) {
+      await tx.productAttribute.createMany({ data: attributes.map(attr => ({ postId: post.id, ...attr })) });
+      await tx.productVariant.createMany({ data: variants.map(variant => ({ postId: post.id, ...variant })) });
     }
     return post;
   }, { timeout: 15000 });

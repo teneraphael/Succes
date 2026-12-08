@@ -52,6 +52,8 @@ export function getPostDataInclude(loggedInUserId?: string) {
       select: getUserDataSelect(loggedInUserId),
     },
     attachments: true,
+    attributes: true,
+    variants: true,
     likes: {
       where: {
         userId: loggedInUserId || "ANONYMOUS_USER",
