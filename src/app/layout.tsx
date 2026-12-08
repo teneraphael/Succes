@@ -1,3 +1,4 @@
+import { CartProvider } from "@/components/commerce/Cart";
 import { Toaster } from "@/components/ui/toaster";
 import { NextSSRPlugin } from "@uploadthing/react/next-ssr-plugin";
 import type { Metadata } from "next";
@@ -60,6 +61,7 @@ export default async function RootLayout({
             <ReactQueryProvider>
               <SessionProvider value={sessionValues}>
                 <LanguageSync>
+                <CartProvider>
                   <NavigationTracker />
                   <NextSSRPlugin routerConfig={extractRouterConfig(fileRouter)} />
                   
@@ -70,6 +72,7 @@ export default async function RootLayout({
                   <CookieBanner />
                   <SonnerToaster richColors position="top-center" />
                   <Toaster />
+                </CartProvider>
                 </LanguageSync>
               </SessionProvider>
             </ReactQueryProvider>

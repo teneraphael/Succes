@@ -1,3 +1,4 @@
+import { CartButton } from "@/components/commerce/Cart";
 import { validateRequest } from "@/auth";
 import SearchField from "@/components/SearchField";
 import UserButton from "@/components/UserButton";
@@ -54,6 +55,8 @@ export default async function Navbar() {
           <NotificationsButton 
             initialState={{ unreadCount: unreadNotificationsCount }} 
           />
+
+          <CartButton />
 
           {/* Profil ou bouton connexion */}
           {user ? (

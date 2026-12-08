@@ -8,6 +8,7 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
+import type { VariantInput } from "@/lib/product-options";
 import { submitPost } from "./actions";
 
 // 🌟 Typage mis à jour pour inclure city, neighborhood et les attributs dynamiques
@@ -20,6 +21,7 @@ interface SubmitPostArgs {
   neighborhood?: string;  // 👈 Ajouté
   targetUserId?: string;
   attributes?: Array<{ name: string; values: string[] }>;
+  variants?: VariantInput[];
 }
 
 export function useSubmitPostMutation() {
@@ -28,8 +30,8 @@ export function useSubmitPostMutation() {
 
   const mutation = useMutation({
     // mutationFn transmet maintenant proprement le payload complet avec city et neighborhood
-    mutationFn: ({ content, category, mediaIds, stock, city, neighborhood, targetUserId, attributes }: SubmitPostArgs) =>
-      submitPost({ content, category, mediaIds, stock, city, neighborhood, targetUserId, attributes }),
+    mutationFn: ({ content, category, mediaIds, stock, city, neighborhood, targetUserId, attributes, variants }: SubmitPostArgs) =>
+      submitPost({ content, category, mediaIds, stock, city, neighborhood, targetUserId, attributes, variants }),
 
     onSuccess: async (newPost) => {
       // 🌟 SÉCURITÉ TS : Empêche l'insertion d'une valeur nulle dans le cache si le serveur échoue à renvoyer le post
@@ -72,7 +74,7 @@ export function useSubmitPostMutation() {
                 {
                   // 🌟 CORRECTION TS : On caste temporairement le nouveau post en 'any' pour éviter 
                   // le blocage de build lié à l'absence des types 'attributes' et 'variants' dans PostsPage
-                  posts: [newPost as any, ...firstPage.posts],
+                  posts: [newPost, ...firstPage.posts],
                   nextCursor: firstPage.nextCursor,
                 },
                 ...oldData.pages.slice(1),
@@ -98,7 +100,7 @@ export function useSubmitPostMutation() {
       console.error("Mutation Error:", error);
       toast({
         variant: "destructive",
-        description: "Échec de la publication. Veuillez réessayer.",
+        description: error instanceof Error ? error.message : "Échec de la publication. Veuillez réessayer.",
       });
     },
   });
