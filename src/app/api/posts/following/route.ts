@@ -1,3 +1,4 @@
+import { catalogueFilters } from "@/lib/catalogue-filter";
 import { validateRequest } from "@/auth";
 import prisma from "@/lib/prisma";
 import { homeFeedVideoFilter } from "@/lib/feed-video-filter";
@@ -45,6 +46,7 @@ export async function GET(req: NextRequest) {
     const posts = await prisma.post.findMany({
       where: {
         ...homeFeedVideoFilter,
+      ...catalogueFilters(req.nextUrl.searchParams),
         user: {
           followers: {
             some: {

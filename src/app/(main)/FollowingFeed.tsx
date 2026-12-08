@@ -15,6 +15,9 @@ export default function FollowingFeed() {
 
   const city = searchParams.get("city") || undefined;
   const neighborhood = searchParams.get("neighborhood") || undefined;
+  const category = searchParams.get("category") || undefined;
+  const product = searchParams.get("product") || undefined;
+  const variant = searchParams.get("variant") || undefined;
 
   const {
     data,
@@ -26,12 +29,15 @@ export default function FollowingFeed() {
     refetch,
   } = useInfiniteQuery({
     // ✅ On ajoute city et neighborhood dans la queryKey pour refetch automatiquement si les filtres changent
-    queryKey: ["post-feed", "following", { city, neighborhood }],
+    queryKey: ["post-feed", "following", { city, neighborhood, category, product, variant }],
     queryFn: ({ pageParam }) => {
       const searchParamsObj: Record<string, string> = {};
       if (pageParam) searchParamsObj.cursor = pageParam;
       if (city) searchParamsObj.city = city;
       if (neighborhood) searchParamsObj.neighborhood = neighborhood;
+      if (category) searchParamsObj.category = category;
+      if (product) searchParamsObj.product = product;
+      if (variant) searchParamsObj.variant = variant;
 
       return kyInstance
         .get("/api/posts/following", { searchParams: searchParamsObj })

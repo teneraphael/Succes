@@ -1,3 +1,4 @@
+import { catalogueFilters } from "@/lib/catalogue-filter";
 import { validateRequest } from "@/auth";
 import prisma from "@/lib/prisma";
 import { homeFeedVideoFilter } from "@/lib/feed-video-filter";
@@ -488,6 +489,7 @@ export async function GET(
 
     const where: any = {
       ...homeFeedVideoFilter,
+      ...catalogueFilters(req.nextUrl.searchParams),
       ...(user
         ? {
             userId: {
@@ -513,6 +515,18 @@ export async function GET(
         contains: neighborhood,
         mode: "insensitive",
       };
+    }
+
+    if (req.nextUrl.searchParams.get("category") || req.nextUrl.searchParams.get("product") || req.nextUrl.searchParams.get("variant")) {
+      const posts = await prisma.post.findMany({
+        where,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        cursor: cursor ? { id: cursor } : undefined,
+        skip: cursor ? 1 : 0,
+        take: PAGE_SIZE + 1,
+        include: getPostDataInclude(user?.id),
+      });
+      return Response.json({ posts: posts.slice(0, PAGE_SIZE), nextCursor: posts.length > PAGE_SIZE ? posts[PAGE_SIZE - 1].id : null } satisfies PostsPage);
     }
 
     /* =====================================================
