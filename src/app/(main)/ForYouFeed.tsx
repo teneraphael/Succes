@@ -3,6 +3,7 @@
 import InfiniteScrollContainer from "@/components/InfiniteScrollContainer";
 import Post from "@/components/posts/Post";
 import kyInstance from "@/lib/ky";
+import { HTTPError } from "ky";
 import { PostsPage } from "@/lib/types";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Loader2, RefreshCw, ShoppingBag } from "lucide-react";
@@ -28,6 +29,7 @@ export default function ForYouFeed({
     isFetching,
     isFetchingNextPage,
     status,
+    error,
     refetch,
   } = useInfiniteQuery({
     queryKey: [
@@ -41,6 +43,7 @@ export default function ForYouFeed({
     queryFn: ({ pageParam }) =>
       kyInstance
         .get("/api/posts/for-you", {
+          retry: 0,
           searchParams: {
             ...(pageParam ? { cursor: pageParam } : {}),
             ...(city ? { city } : {}),
@@ -53,7 +56,7 @@ export default function ForYouFeed({
 
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
 
-    retry: 2,
+    retry: 1,
 
     staleTime: 1000 * 60 * 5,
     gcTime: 1000 * 60 * 10,
@@ -107,7 +110,9 @@ export default function ForYouFeed({
           </p>
 
           <p className="text-xs text-muted-foreground font-medium">
-            Vérifiez votre connexion Internet, puis réessayez.
+            {error instanceof HTTPError && error.response.status >= 500
+              ? "Le serveur rencontre un problème temporaire. Réessayez dans un instant."
+              : "Vérifiez votre connexion Internet, puis réessayez."}
           </p>
         </div>
 
