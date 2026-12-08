@@ -13,12 +13,18 @@ interface ForYouFeedProps {
   userId?: string;
   city?: string;
   neighborhood?: string;
+  category?: string;
+  product?: string;
+  variant?: string;
 }
 
 export default function ForYouFeed({
   userId,
   city,
   neighborhood,
+  category,
+  product,
+  variant,
 }: ForYouFeedProps) {
   const { t } = useLanguage();
 
@@ -38,6 +44,9 @@ export default function ForYouFeed({
       userId ?? "anonymous",
       city ?? "all",
       neighborhood ?? "all",
+      category ?? "all",
+      product ?? "",
+      variant ?? "",
     ],
 
     queryFn: ({ pageParam }) =>
@@ -48,6 +57,9 @@ export default function ForYouFeed({
             ...(pageParam ? { cursor: pageParam } : {}),
             ...(city ? { city } : {}),
             ...(neighborhood ? { neighborhood } : {}),
+            ...(category ? { category } : {}),
+            ...(product ? { product } : {}),
+            ...(variant ? { variant } : {}),
           },
         })
         .json<PostsPage>(),

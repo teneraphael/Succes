@@ -1,3 +1,6 @@
+import prisma from "@/lib/prisma";
+import { groupVariantFacets } from "@/lib/catalogue-filter";
+import { POST_CATEGORIES } from "@/lib/post-categories";
 import { validateRequest } from "@/auth";
 import TrendsSidebar from "@/components/TrendsSidebar";
 import FeedTabs from "@/components/FeedTabs";
@@ -9,7 +12,7 @@ import { Lock } from "lucide-react";
 import { Suspense } from "react";
 
 interface PageProps {
-  searchParams: Promise<{ city?: string; neighborhood?: string }>;
+  searchParams: Promise<{ city?: string; neighborhood?: string; category?: string; product?: string; variant?: string }>;
 }
 
 export default async function Home({ searchParams }: PageProps) {
@@ -17,7 +20,20 @@ export default async function Home({ searchParams }: PageProps) {
   const resolvedSearchParams = await searchParams;
   const selectedCity = resolvedSearchParams.city;
   const selectedNeighborhood = resolvedSearchParams.neighborhood;
-  const feedKey = `${selectedCity}-${selectedNeighborhood}`;
+  const { category, product, variant } = resolvedSearchParams;
+  // Facets are optional: legacy databases can still display and filter the catalogue.
+  const facets = category && POST_CATEGORIES.some(c => c === category) ? await prisma.productAttribute.findMany({
+    where: { post: {
+      category: { equals: category, mode: "insensitive" },
+      ...(selectedCity ? { city: { equals: selectedCity, mode: "insensitive" } } : {}),
+      ...(selectedNeighborhood ? { neighborhood: { contains: selectedNeighborhood, mode: "insensitive" } } : {}),
+    } },
+    select: { name: true, values: true },
+    orderBy: { id: "asc" },
+    take: 500,
+  }).then(groupVariantFacets).catch((error: unknown) => { console.warn("Catalogue facets unavailable", (error as { code?: string })?.code); return []; }) : [];
+
+  const feedKey = JSON.stringify([selectedCity, selectedNeighborhood, category, product, variant]);
 
   return (
     <main className="flex w-full min-w-0 gap-5 min-h-screen">
@@ -27,7 +43,7 @@ export default async function Home({ searchParams }: PageProps) {
         <div className="w-full bg-background/95 backdrop-blur-md border-b border-border/40 px-2 py-2 shadow-xs">
           <div className="max-w-full overflow-x-auto no-scrollbar flex items-center">
             <Suspense fallback={<div className="h-9 w-full animate-pulse bg-gray-100 dark:bg-zinc-800 rounded-xl" />}>
-              <CityNeighborhoodFilter />
+              <CityNeighborhoodFilter facets={facets} />
             </Suspense>
           </div>
         </div>
@@ -35,7 +51,7 @@ export default async function Home({ searchParams }: PageProps) {
         <FeedTabs
           key={feedKey}
           userId={user?.id}
-          forYouFeed={<ForYouFeed userId={user?.id} city={selectedCity} neighborhood={selectedNeighborhood} />}
+          forYouFeed={<ForYouFeed userId={user?.id} city={selectedCity} neighborhood={selectedNeighborhood} category={category} product={product} variant={variant} />}
           followingFeed={
             user ? (
               <FollowingFeed />
