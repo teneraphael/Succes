@@ -8,7 +8,7 @@ const argon = require('@node-rs/argon2');
 function load(file, mocks = {}, stubImports = false) {
   const exports = {};
   const source = ts.transpileModule(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
-  vm.runInNewContext(source, { exports, require: name => name in mocks ? mocks[name] : stubImports ? {} : require(name), URL, Response, Buffer, console: { warn() {} }, process, Date }, { filename: file });
+  vm.runInNewContext(source, { exports, require: name => name in mocks ? mocks[name] : stubImports ? {} : require(name), URL, Response, Buffer, console: { warn() {}, info() {} }, process, Date }, { filename: file });
   return exports;
 }
 const validation = load('src/lib/validation.ts');
@@ -112,4 +112,81 @@ test('login accepts an email, preserves Next redirects and rejects external retu
     assert.equal(target, returnTo === '/settings' ? '/settings' : '/');
   }
   assert.equal(queried.where.OR[1].email.equals, 'user@example.com');
+});
+
+
+test('auth rate limit initializes only the missing database table and still enforces the attempt budget', async () => {
+  let tableExists = false, attempts = 0, repairs = 0;
+  const statements = [];
+  const prisma = {
+    $executeRaw: async sql => {
+      assert.match(sql.join(' '), /DELETE FROM "AuthRateLimit"/);
+      if (!tableExists) throw { code: 'P2010', meta: { code: '42P01' } };
+    },
+    $transaction: async fn => {
+      repairs++;
+      return fn({ $executeRaw: async sql => {
+        const query = sql.join(' ');
+        statements.push(query);
+        if (query.includes('CREATE TABLE')) tableExists = true;
+      } });
+    },
+    $queryRaw: async (sql, ...args) => {
+      assert.ok(tableExists);
+      assert.match(sql.join(' '), /ON CONFLICT/);
+      assert.match(args[0], /^[a-f0-9]{64}$/);
+      return [{ attempts: ++attempts }];
+    },
+  };
+  const {consumeAuthAttempt} = load('src/lib/auth-rate-limit.ts', {
+    '@/lib/prisma': { __esModule: true, default: prisma },
+  });
+  for (let i=0; i<6; i++) assert.equal(await consumeAuthAttempt('signup', ' TEST@example.com ', 5, 3600000), i<5);
+  assert.equal(repairs, 1);
+  assert.match(statements[0], /pg_advisory_xact_lock/);
+  assert.match(statements[1], /CREATE TABLE IF NOT EXISTS "AuthRateLimit"/);
+  assert.match(statements[2], /CREATE INDEX IF NOT EXISTS/);
+});
+
+test('auth rate limit fails closed on database permissions and failed schema repair', async () => {
+  const make = (error, repairFail) => {
+    let transactions=0, consumed=0;
+    const prisma = {
+      $executeRaw: async () => {throw error;},
+      $transaction: async () => {transactions++; if(repairFail) throw Error('repair denied');},
+      $queryRaw: async () => {consumed++; return [{attempts:1}];}
+    };
+    return {action:load('src/lib/auth-rate-limit.ts',{'@/lib/prisma':{__esModule:true,default:prisma}}),state:()=>[transactions,consumed]};
+  };
+  const permission = make({code:'P2010',meta:{code:'42501'}});
+  await assert.rejects(permission.action.consumeAuthAttempt('signup','a@example.com',5,3600000));
+  assert.deepEqual(permission.state(),[0,0]);
+  const missing = make({code:'P2010',meta:{code:'42P01'}},true);
+  await assert.rejects(missing.action.consumeAuthAttempt('signup','a@example.com',5,3600000),/repair denied/);
+  assert.deepEqual(missing.state(),[1,0]);
+});
+
+test('signup creates a hashed account and session, redirects to onboarding and never blocks on a welcome email failure', async () => {
+  let created, sessionUser, cookie, emailAttempts=0, allowed=true;
+  const prisma={user:{findFirst:async()=>null},$transaction:async fn=>fn({user:{create:async({data})=>{created=data;}}})};
+  const action=load('src/app/(auth)/signup/actions.ts',{
+    '@/lib/validation': validation,
+    '@/lib/prisma': {__esModule:true,default:prisma},
+    '@/lib/auth-rate-limit': {consumeAuthAttempt: async()=>allowed},
+    '@/auth': {lucia:{createSession:async id=>{sessionUser=id;return{id:'s'};},createSessionCookie:()=>({name:'session',value:'s',attributes:{httpOnly:true}})}},
+    '@/lib/mail': {sendWelcomeEmail:()=>{emailAttempts++;throw Error('mail not available');}},
+    'next/headers': {cookies:async()=>({set:(...args)=>{cookie=args;}})},
+    'next/navigation': {redirect:url=>{const e=Error('redirect');e.digest='NEXT_REDIRECT;replace;'+url+';307;';throw e;}},
+  });
+  const values={username:'test_seller',email:'TEST@example.com',password:'StrongPass123'};
+  allowed=false;
+  assert.match((await action.signUp(values)).error,/Trop de tentatives/);
+  assert.equal(created,undefined);
+  allowed=true;
+  await assert.rejects(action.signUp(values), error=>error.digest.includes('/onboarding'));
+  assert.equal(created.email,'test@example.com');
+  assert.equal(await argon.verify(created.passwordHash,values.password),true);
+  assert.equal(sessionUser,created.id);
+  assert.equal(cookie[0],'session');
+  assert.equal(emailAttempts,1);
 });
