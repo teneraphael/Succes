@@ -1,6 +1,7 @@
 "use server";
 
-import { extractProductPrice } from "@/lib/product-options";
+import { extractProductPrice, validateExplicitVariants, variantKey, type VariantInput } from "@/lib/product-options";
+import { z } from "zod";
 
 import { validateRequest } from "@/auth";
 import prisma from "@/lib/prisma";
@@ -80,6 +81,48 @@ export async function updatePost(postId: string, content: string, republish: boo
 
   revalidatePath("/seller/posts");
   revalidatePath("/");
+}
+
+// Fix the actual combinations on an existing publication without deleting the post.
+export async function updatePostVariants(postId: string, input: VariantInput[]) {
+  const { user } = await validateRequest();
+  if (!user) throw new Error("Non autorisé");
+  const variants = z.array(z.object({
+    combinations: z.record(z.string(), z.string()),
+    price: z.number().int().positive().max(100000000),
+    stock: z.number().int().min(0).max(100000000),
+  })).min(1).max(100).parse(input);
+  const attributes = validateExplicitVariants(variants);
+  const price = Math.min(...variants.map(v => v.price));
+  const stock = variants.reduce((sum, v) => sum + v.stock, 0);
+  await prisma.$transaction(async tx => {
+    const post = await tx.post.findUnique({
+      where: {id: postId},
+      include: {variants: {include: {_count: {select: {orderItems:true}}}}},
+    });
+    if (!post || post.userId !== user.id) throw new Error("Non autorisé");
+    const incoming = new Map(variants.map(v => [variantKey(v.combinations), v]));
+    const existing = new Map(post.variants.map(v => [variantKey(v.combinations as Record<string,string>), v]));
+    const removed = post.variants.filter(v => !incoming.has(variantKey(v.combinations as Record<string,string>)));
+    if (removed.some(v => v._count.orderItems > 0)) {
+      throw new Error("Une variante fait partie d'une commande enregistrée. Elle ne peut pas être supprimée.");
+    }
+    if (removed.length) await tx.productVariant.deleteMany({where:{postId,id:{in:removed.map(v=>v.id)}}});
+    for (const v of variants) {
+      const old = existing.get(variantKey(v.combinations));
+      if (old) await tx.productVariant.update({where:{id:old.id},data:{price:v.price,stock:v.stock}});
+      else await tx.productVariant.create({data:{postId,...v}});
+    }
+    await tx.productAttribute.deleteMany({where:{postId}});
+    await tx.productAttribute.createMany({data:attributes.map(attr=>({postId,...attr}))});
+    const content = post.content
+      .replace(/(^|\n)(\s*PRIX\s*:\s*)[\d\s,._]+(?=FCFA)/i, (_match, start, label)=>`${start}${label}${price} `)
+      .replace(/(^|\n)([ \t]*QUANTITÉ GLOBALE\s*:\s*)\d+/i, (_match,start,label)=>`${start}${label}${stock}`);
+    await tx.post.update({where:{id:postId},data:{price,stock,content}});
+  }, {timeout:15000});
+  revalidatePath("/seller/articles");
+  revalidatePath("/");
+  revalidatePath(`/posts/${postId}`);
 }
 
 // --- SUPPRESSION DU COMPTE ---

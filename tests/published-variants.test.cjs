@@ -83,3 +83,25 @@ test('published post renders a horizontal strip with exact stock and selectable 
     [global.window,global.document,global.IS_REACT_ACT_ENVIRONMENT] = old;
   }
 });
+
+test('seller enters independent variants, not a Cartesian product, and malformed size-key data cannot be ordered', () => {
+  const result = options.variantsFromDrafts([
+    {options:[{name:'Couleur',value:'Rouge'},{name:'Taille',value:'XL'}],price:'5500',stock:'10'},
+    {options:[{name:'Couleur',value:'Noir'},{name:'Taille',value:'XXL'}],price:'6500',stock:'4'},
+  ]);
+  assert.equal(result.variants.length,2);
+  assert.equal(JSON.stringify(result.variants), JSON.stringify([
+    {combinations:{Couleur:'Rouge',Taille:'XL'},price:5500,stock:10},
+    {combinations:{Couleur:'Noir',Taille:'XXL'},price:6500,stock:4},
+  ]));
+  assert.equal(JSON.stringify(result.attributes),JSON.stringify([
+    {name:'Couleur',values:['Rouge','Noir']},{name:'Taille',values:['XL','XXL']},
+  ]));
+  const old = {id:'mixed',combinations:{XL:'Rouge',XXL:'Noir'},price:5500,stock:10};
+  assert.equal(options.publishedVariants([old]).length,0);
+  const draft = options.variantDraftsFromPublished([old],5500);
+  assert.throws(()=>options.variantsFromDrafts(draft),/options/);
+  assert.throws(()=>options.validateExplicitVariants([{combinations:old.combinations,price:5500,stock:10}]),/options valides/);
+  assert.throws(()=>options.validateExplicitVariants([result.variants[0],result.variants[0]]),/identiques/);
+  assert.throws(()=>options.variantsFromDrafts([{options:[{name:'Couleur',value:'Noir'}],price:'5500',stock:''}]),/stock/);
+});

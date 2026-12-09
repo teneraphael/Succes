@@ -8,7 +8,7 @@ import { getPostCategory } from "@/lib/post-categories";
 import { canPublishForSeller } from "@/lib/seller-creator-access";
 
 import { z } from "zod";
-import { extractProductPrice, generateCombinations, variantKey, type ProductAttributeInput, type VariantInput } from "@/lib/product-options";
+import { extractProductPrice, validateExplicitVariants, type ProductAttributeInput, type VariantInput } from "@/lib/product-options";
 
 interface SubmitPostInput {
   category?: string;
@@ -23,10 +23,6 @@ interface SubmitPostInput {
 }
 
 const integer = z.number().int().min(0).max(100000000);
-const attributesSchema = z.array(z.object({
-  name: z.string().trim().min(1).max(50),
-  values: z.array(z.string().trim().min(1).max(80)).min(1).max(20),
-})).max(5);
 const variantsSchema = z.array(z.object({
   combinations: z.record(z.string(), z.string()),
   price: integer.positive(),
@@ -54,17 +50,9 @@ export async function submitPost(input: SubmitPostInput) {
   }
   const finalAuthorId = publishingForSeller ? input.targetUserId! : loggedInUser.id;
 
-  const attributes = attributesSchema.parse(input.attributes ?? []);
-  if (new Set(attributes.map(a => a.name.toLowerCase())).size !== attributes.length ||
-      attributes.some(a => new Set(a.values.map(v => v.toLowerCase())).size !== a.values.length)) {
-    throw new Error("Les noms et valeurs des variantes doivent être uniques.");
-  }
   const variants = variantsSchema.parse(input.variants ?? []);
-  const expected = generateCombinations(attributes).map(variantKey);
-  if (variants.length !== expected.length || new Set(variants.map(v => variantKey(v.combinations))).size !== expected.length ||
-      variants.some(v => !expected.includes(variantKey(v.combinations)))) {
-    throw new Error("Chaque combinaison doit avoir un prix et un stock.");
-  }
+  if (input.attributes?.length && !variants.length) throw new Error("Ajoutez les variantes avec leur prix et leur stock.");
+  const attributes = validateExplicitVariants(variants);
   const basePrice = variants.length ? Math.min(...variants.map(v => v.price)) : extractProductPrice(content);
   if (!Number.isInteger(basePrice) || basePrice <= 0 || basePrice > 100000000) throw new Error("Prix invalide.");
   const validatedStock = integer.parse(variants.length ? variants.reduce((sum, v) => sum + v.stock, 0) : input.stock);
