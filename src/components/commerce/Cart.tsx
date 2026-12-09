@@ -9,6 +9,7 @@ import {
 } from "react";
 import { ShoppingCart, Trash2, Minus, Plus } from "lucide-react";
 import { useLanguage } from "@/components/LanguageProvider";
+import { useSession } from "@/app/(main)/SessionProvider";
 import {
   Dialog,
   DialogContent,
@@ -46,6 +47,8 @@ export function useCart() {
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const checkout = useStockCheckout();
+  const { user } = useSession();
+  const signedIn = Boolean(user?.id);
   const [items, setItems] = useState<CartItem[]>([]);
   const [ready, setReady] = useState(false);
   const [open, setOpen] = useState(false);
@@ -83,6 +86,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, [items, ready]);
 
   function add(item: CartItem) {
+    if (!signedIn) return false;
     const existing = items.find((i) => key(i) === key(item));
     if (
       (existing?.quantity ?? 0) + item.quantity > item.stock ||
@@ -116,7 +120,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }
   const url = whatsappOrderUrl(items, reference, en);
   function confirmCart() {
-    if (!url || checkout.busy) return;
+    if (!signedIn || !url || checkout.busy) return;
     void checkout.checkout(reference,items.map(({postId,variantId,quantity,price})=>({postId,variantId,quantity,price})),en,()=>{
       setItems([]);
       setOpen(false);
@@ -217,8 +221,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
               </p>
               {checkout.error && <p role="alert" className="text-sm text-red-600">{checkout.error}</p>}
               {url && (
-                <button type="button" onClick={confirmCart} disabled={checkout.busy}
-                  className="block w-full rounded-xl bg-[#6ab344] p-3 text-center font-bold text-white disabled:opacity-50">
+                <button type="button" onClick={confirmCart} disabled={!signedIn || checkout.busy}
+                  title={!signedIn ? (en ? "Sign in to order." : "Connectez-vous pour commander.") : undefined}
+                  className={`block w-full rounded-xl p-3 text-center font-bold text-white disabled:cursor-not-allowed ${signedIn ? "bg-[#6ab344] disabled:opacity-50" : "bg-gray-400"}`}>
                   {checkout.busy ? (en ? "Recording order…" : "Enregistrement…") : en ? "Order with DealCity" : "Commander auprès de DealCity"}
                 </button>
               )}

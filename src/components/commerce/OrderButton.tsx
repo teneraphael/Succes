@@ -59,6 +59,8 @@ export default function OrderButton({
   const { lang } = useLanguage();
   const { user } = useSession();
   const en = lang === "en";
+  const signedIn = Boolean(user?.id);
+  const signInHint = en ? "Sign in to order." : "Connectez-vous pour commander.";
   const cart = useCart();
   const checkout = useStockCheckout();
   const { toast } = useToast();
@@ -78,6 +80,7 @@ export default function OrderButton({
     (hasVariants ? variants.some(purchasable) : Number(post.stock ?? 0) > 0 && price > 0);
 
   function show() {
+    if (!signedIn) return;
     const match = variants.find(v => v.id === selectedVariantId && purchasable(v));
     setVariantId(match?.id ?? null);
     setQuantity(1);
@@ -95,7 +98,7 @@ export default function OrderButton({
     variant ? { variantId: variant.id, stock: variant.stock } : undefined,
   );
   const url =
-    stock >= quantity && !isOwner && !post.variantsUnavailable
+    signedIn && stock >= quantity && !isOwner && !post.variantsUnavailable
       ? whatsappOrderUrl([line], reference, en)
       : null;
 
@@ -108,8 +111,8 @@ export default function OrderButton({
   }
 
   function confirmOrder() {
-    if (!url || checkout.busy || !user) {
-      if (!user) setError(en ? "Please sign in to order." : "Connectez-vous pour passer commande.");
+    if (!url || checkout.busy || !signedIn) {
+      if (!signedIn) setError(signInHint);
       return;
     }
     void checkout.checkout(reference,[{postId:post.id,variantId:variant?.id??null,quantity,price}],en,()=>{
@@ -120,6 +123,7 @@ export default function OrderButton({
 
   function add() {
     if (
+      !signedIn ||
       isOwner ||
       post.variantsUnavailable ||
       !stock ||
@@ -158,15 +162,15 @@ export default function OrderButton({
       <button
         type="button"
         onClick={show}
-        disabled={!available || isOwner}
+        disabled={!signedIn || !available || isOwner}
         title={
-          post.variantsUnavailable
+          !signedIn ? signInHint : post.variantsUnavailable
             ? en
               ? "Ordering temporarily unavailable"
               : "Commande temporairement indisponible"
             : undefined
         }
-        className={`flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#6ab344] px-2.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#5a9a38] disabled:opacity-50 ${className ?? ""}`}
+        className={`flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-bold text-white shadow-sm transition disabled:cursor-not-allowed ${signedIn ? "bg-[#6ab344] hover:bg-[#5a9a38] disabled:opacity-50" : "bg-gray-400 disabled:opacity-100"} ${className ?? ""}`}
       >
         <ShoppingCart className="size-4" />
         <span>
@@ -179,7 +183,7 @@ export default function OrderButton({
               : "Commander"}
         </span>
       </button>
-      <Dialog open={open} onOpenChange={value=>{if (!checkout.busy) setOpen(value)}}>
+      <Dialog open={open && signedIn} onOpenChange={value=>{if (!checkout.busy) setOpen(value)}}>
         <DialogContent
           overlayClassName="z-[120]"
           className="z-[130] max-h-[90dvh] w-[calc(100%-1rem)] overflow-y-auto rounded-2xl p-4 sm:p-6"
@@ -270,7 +274,7 @@ export default function OrderButton({
               : "Votre commande sera préparée dans WhatsApp. DealCity vous accompagne pour le paiement et la livraison."}
           </p>
           <button type="button" disabled={!url || checkout.busy} onClick={confirmOrder}
-            className="rounded-xl bg-[#6ab344] p-3 text-center font-bold text-white disabled:opacity-50">
+            className={`rounded-xl p-3 text-center font-bold text-white disabled:cursor-not-allowed ${signedIn ? "bg-[#6ab344] disabled:opacity-50" : "bg-gray-400"}`}>
             {checkout.busy ? (en ? "Recording order…" : "Enregistrement…") : en ? "Order now" : "Commander maintenant"}
           </button>
         </DialogContent>
