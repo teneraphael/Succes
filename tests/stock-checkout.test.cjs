@@ -116,3 +116,21 @@ test('refresh updates exact variant and global stock in cached feeds and gallery
   assert.equal(result.pages[0].posts[1].stock,9);
   assert.equal(updateStockCache(post,stocks).stock,70);
 });
+
+test('seller minimum is enforced for each exact variant and ordinary products before stock reservation',async()=>{
+  const h=harness();
+  h.posts().p.content=options.withMinimumOrderQuantity(h.posts().p.content,10);
+  h.posts().plain.content=options.withMinimumOrderQuantity(h.posts().plain.content,3);
+  const mixed=await h.submit(ref,[{...black,quantity:9},{...white,quantity:10}]);
+  assert.equal(mixed.success,false);
+  assert.match(mixed.error,/Quantité minimale : 10/);
+  assert.equal(h.posts().p.stock,80);
+  const plain=await h.submit(ref+'B',[{postId:'plain',variantId:null,quantity:2,price:2000}]);
+  assert.equal(plain.success,false);
+  assert.equal(h.posts().plain.stock,7);
+  assert.equal(h.orders().length,0);
+  const valid=await h.submit(ref+'C',[black,{postId:'plain',variantId:null,quantity:3,price:2000}]);
+  assert.equal(valid.success,true);
+  assert.equal(h.posts().plain.stock,4);
+  assert.equal(h.posts().p.stock,70);
+});

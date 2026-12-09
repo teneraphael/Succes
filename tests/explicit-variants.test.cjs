@@ -32,11 +32,13 @@ test('publication persists only the two explicitly selected rows and derives fil
     '@/lib/validation':{createPostSchema:{parse:x=>x}},'@/lib/post-categories':{getPostCategory:x=>x},
     '@/lib/seller-creator-access':{canPublishForSeller:()=>false},
   });
-  await actions.submitPost({content:'PRODUIT : Sac',category:'MODE',mediaIds:[],stock:10,variants:explicit});
+  await actions.submitPost({content:'PRODUIT : Sac',category:'MODE',mediaIds:[],stock:10,minimumQuantity:4,variants:explicit});
+  assert.equal(options.minimumOrderQuantity(writes.post.content),4);
   assert.equal(writes.post.stock,10);
   assert.equal(writes.post.price,5500);
   assert.deepEqual(plain(writes.variants),explicit.map(v=>({postId:'p',...v})));
   assert.equal(writes.attributes.length,2);
+  await assert.rejects(actions.submitPost({content:'PRODUIT : Sac',mediaIds:[],stock:10,minimumQuantity:0,variants:explicit}),/quantité minimale/);
   await assert.rejects(actions.submitPost({content:'PRODUIT : Sac',mediaIds:[],stock:10,variants:[{combinations:{XL:'Rouge',XXL:'Noir'},price:5500,stock:10}]}),/options valides/);
 });
 
@@ -62,4 +64,33 @@ test('existing malformed post can be corrected only by its owner with explicit i
   const data=writes.find(w=>w[0]==='post')[1].data;
   assert.equal(data.stock,10);
   assert.equal(data.price,5500);
+});
+
+test('minimum quantity is canonical, defaults to one, and ignores description text',()=>{
+  const content=' PRODUIT : Sac\n PRIX : 5000 FCFA\n\n DESCRIPTION :\nQUANTITÉ MINIMALE : 99\nTexte';
+  assert.equal(options.minimumOrderQuantity(content),1);
+  const updated=options.withMinimumOrderQuantity(content,10);
+  assert.equal(options.minimumOrderQuantity(updated),10);
+  assert.match(updated,/DESCRIPTION :\nQUANTITÉ MINIMALE : 99\nTexte/);
+  const changed=options.withMinimumOrderQuantity(updated,4);
+  assert.equal(options.minimumOrderQuantity(changed),4);
+  assert.equal(options.minimumOrderQuantity(options.withMinimumOrderQuantity(changed,1)),1);
+  for(const bad of [0,-1,1.2,100001,NaN]) assert.throws(()=>options.withMinimumOrderQuantity(content,bad),/quantité minimale/);
+});
+
+test('only the seller can update a published minimum and republishing preserves it',async()=>{
+  let post={userId:'owner',price:5000,content:'PRODUIT : Sac'};
+  const actions=load('src/app/(main)/seller/articles/actions.ts',{
+    '@/lib/product-options':options,'@/auth':{validateRequest:async()=>({user:{id:'owner'}})},
+    '@/lib/prisma':{__esModule:true,default:{post:{findUnique:async()=>post,update:async({data})=>{post={...post,...data}}}}},
+    'next/cache':{revalidatePath(){}},
+  });
+  await actions.updatePost('p',post.content,false,5);
+  assert.equal(options.minimumOrderQuantity(post.content),5);
+  await actions.updatePost('p',post.content,true);
+  assert.equal(options.minimumOrderQuantity(post.content),5);
+  await assert.rejects(actions.updatePost('p',post.content,false,0),/quantité minimale/);
+  post.userId='other';
+  await assert.rejects(actions.updatePost('p',post.content,false,2),/Non autorisé/);
+  assert.equal(options.minimumOrderQuantity(post.content),5);
 });

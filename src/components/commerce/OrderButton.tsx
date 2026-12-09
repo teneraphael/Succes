@@ -17,6 +17,8 @@ import {
   publishedVariantPrice,
   purchasablePublishedVariant,
   productTitle,
+  minimumOrderQuantity,
+  MAX_ORDER_QUANTITY,
 } from "@/lib/product-options";
 import {
   orderLine,
@@ -69,6 +71,7 @@ export default function OrderButton({
   const [quantity, setQuantity] = useState(1);
   const [error, setError] = useState("");
   const [reference, setReference] = useState("");
+  const minimum = minimumOrderQuantity(post.content);
   const basePrice = Number(productPrice(post)) || 0;
   const variants = publishedVariants(post.variants);
   const hasVariants = Boolean(post.variants?.length);
@@ -77,13 +80,13 @@ export default function OrderButton({
   const stock = hasVariants ? (variant?.stock ?? 0) : Number(post.stock ?? 0);
   const price = hasVariants ? (variant ? publishedVariantPrice(variant, post) : 0) : basePrice;
   const available = !post.variantsUnavailable &&
-    (hasVariants ? variants.some(purchasable) : Number(post.stock ?? 0) > 0 && price > 0);
+    (hasVariants ? variants.some(purchasable) : Number(post.stock ?? 0) >= minimum && price > 0);
 
   function show() {
     if (!signedIn) return;
     const match = variants.find(v => v.id === selectedVariantId && purchasable(v));
     setVariantId(match?.id ?? null);
-    setQuantity(1);
+    setQuantity(minimum);
     setError("");
     checkout.clearError();
     setReference(createOrderReference());
@@ -98,14 +101,14 @@ export default function OrderButton({
     variant ? { variantId: variant.id, stock: variant.stock } : undefined,
   );
   const url =
-    signedIn && stock >= quantity && !isOwner && !post.variantsUnavailable
+    signedIn && quantity >= minimum && quantity <= MAX_ORDER_QUANTITY && stock >= quantity && !isOwner && !post.variantsUnavailable
       ? whatsappOrderUrl([line], reference, en)
       : null;
 
   function selectVariant(id: string) {
     if (variants.some(v => v.id === id && purchasable(v))) {
       setVariantId(id);
-      setQuantity(1);
+      setQuantity(minimum);
       setError("");
     }
   }
@@ -127,7 +130,7 @@ export default function OrderButton({
       isOwner ||
       post.variantsUnavailable ||
       !stock ||
-      quantity < 1 ||
+      quantity < minimum || quantity > MAX_ORDER_QUANTITY ||
       quantity > stock ||
       price <= 0
     )
@@ -137,6 +140,7 @@ export default function OrderButton({
         postId: post.id,
         variantId: variant?.id ?? null,
         quantity,
+        minimumQuantity: minimum,
         price,
         stock,
         title: productTitle(post.content),
@@ -181,6 +185,7 @@ export default function OrderButton({
             : en
               ? "Order"
               : "Commander"}
+          {minimum > 1 && <span className="block text-[10px] font-medium">Min. {minimum} {en ? "pcs" : "pièces"}</span>}
         </span>
       </button>
       <Dialog open={open && signedIn} onOpenChange={value=>{if (!checkout.busy) setOpen(value)}}>
@@ -194,6 +199,7 @@ export default function OrderButton({
               ? "Choose your options and quantity."
               : "Choisissez les options et la quantité."}
           </DialogDescription>
+          {minimum > 1 && <p className="rounded-lg bg-muted p-2 text-xs font-semibold">{en ? `Minimum order: ${minimum} pieces per selected variant.` : `Commande minimale : ${minimum} pièces par variante sélectionnée.`}</p>}
           {hasVariants && (
             <PublishedVariants post={post} selection={{ variants, selected: variant ?? null, select: id=>{if (!checkout.busy) selectVariant(id)} }} />
           )}
@@ -215,7 +221,7 @@ export default function OrderButton({
               <button
                 type="button"
                 aria-label={en ? "Decrease quantity" : "Diminuer la quantité"}
-                disabled={checkout.busy || !stock || quantity <= 1}
+                disabled={checkout.busy || stock < minimum || quantity <= minimum}
                 onClick={() => setQuantity((q) => q - 1)}
                 className="p-3 disabled:opacity-40"
               >
@@ -224,15 +230,15 @@ export default function OrderButton({
               <input
                 aria-label={en ? "Quantity" : "Quantité"}
                 type="number"
-                min="1"
-                max={Math.max(1, stock)}
-                disabled={checkout.busy || !stock}
+                min={minimum}
+                max={Math.max(minimum, Math.min(stock, MAX_ORDER_QUANTITY))}
+                disabled={checkout.busy || stock < minimum}
                 value={quantity}
                 onChange={(e) =>
                   setQuantity(
                     Math.min(
-                      Math.max(1, Math.floor(Number(e.target.value) || 1)),
-                      Math.max(1, stock),
+                      Math.max(minimum, Math.floor(Number(e.target.value) || minimum)),
+                      Math.max(minimum, Math.min(stock, MAX_ORDER_QUANTITY)),
                     ),
                   )
                 }
@@ -241,7 +247,7 @@ export default function OrderButton({
               <button
                 type="button"
                 aria-label={en ? "Increase quantity" : "Augmenter la quantité"}
-                disabled={checkout.busy || !stock || quantity >= stock}
+                disabled={checkout.busy || stock < minimum || quantity >= Math.min(stock, MAX_ORDER_QUANTITY)}
                 onClick={() => setQuantity((q) => q + 1)}
                 className="p-3 disabled:opacity-40"
               >

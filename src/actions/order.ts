@@ -4,7 +4,7 @@ import prisma from "@/lib/prisma";
 import { validateRequest } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { optionsLabel, productPrice } from "@/lib/product-options";
+import { optionsLabel, productPrice, minimumOrderQuantity } from "@/lib/product-options";
 
 const itemSchema = z.object({
   postId: z.string().min(1),
@@ -38,6 +38,8 @@ export async function submitOrder(formData: FormData, cartItems: unknown) {
         const orderItems = [];
         let totalAmount = 0;
         for (const line of lines) {
+          const minimum = minimumOrderQuantity(post.content);
+          if (line.quantity < minimum) throw new Error(`Quantité minimale : ${minimum} pièces par variante.`);
           const variant = post.variants.find(v => v.id === line.variantId);
           if (post.variants.length ? !variant : line.variantId !== null) throw new Error("Une variante n'est plus disponible.");
           const price = variant?.price ?? productPrice(post);
@@ -73,7 +75,7 @@ export async function submitOrder(formData: FormData, cartItems: unknown) {
     return { success: true, orderIds, message: "Commande enregistrée ! Le vendeur vous contactera pour la livraison." };
   } catch (error) {
     console.error("Erreur commande:", error);
-    const message = error instanceof Error && /^(Stock|Cet article|Une variante|Le prix|Montant)/.test(error.message)
+    const message = error instanceof Error && /^(Stock|Cet article|Une variante|Le prix|Quantité minimale|Montant)/.test(error.message)
       ? error.message : "Impossible d'enregistrer la commande. Réessayez.";
     return { success: false, error: message };
   }
@@ -136,6 +138,8 @@ export async function submitWhatsAppOrder(reference: string, cartItems: unknown)
         const variants = publishedVariants(post.variants);
         let totalAmount = 0;
         const orderItems = requested.map(line=>{
+          const minimum = minimumOrderQuantity(post.content);
+          if (line.quantity < minimum) throw new Error(`Quantité minimale : ${minimum} pièces par variante.`);
           const variant = variants.find(v=>v.id===line.variantId);
           if (post.variants.length ? !variant : line.variantId!==null) throw new Error("Une variante n'est plus disponible.");
           const price = variant ? publishedVariantPrice(variant,post) : productPrice(post);
@@ -187,6 +191,6 @@ export async function submitWhatsAppOrder(reference: string, cartItems: unknown)
     // A concurrent replay may have committed while this transaction was waiting.
     try { const existing = await existingOrder(); if (existing) return successful(existing); } catch {}
     console.error("Erreur réservation WhatsApp:",error);
-    return {success:false as const,error:error instanceof Error && /^(Stock|Cet article|Une variante|Le prix|Montant|Cette)/.test(error.message)?error.message:"Impossible d'enregistrer la commande. Réessayez."};
+    return {success:false as const,error:error instanceof Error && /^(Stock|Cet article|Une variante|Le prix|Quantité minimale|Montant|Cette)/.test(error.message)?error.message:"Impossible d'enregistrer la commande. Réessayez."};
   }
 }
