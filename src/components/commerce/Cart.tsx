@@ -17,6 +17,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { createOrderReference, whatsappOrderUrl } from "@/lib/whatsapp-order";
+import { validMinimumOrderQuantity, MAX_ORDER_QUANTITY } from "@/lib/product-options";
 import { useStockCheckout } from "./use-stock-checkout";
 
 export type CartItem = {
@@ -27,10 +28,12 @@ export type CartItem = {
   price: number;
   stock: number;
   quantity: number;
+  minimumQuantity?: number;
   seller: string;
   sellerId?: string;
 };
 const key = (item: CartItem) => JSON.stringify([item.postId, item.variantId]);
+const minimumFor = (item: CartItem) => validMinimumOrderQuantity(item.minimumQuantity ?? 1) ? (item.minimumQuantity ?? 1) : 1;
 const money = (amount: number) => amount.toLocaleString("fr-FR") + " FCFA";
 
 type CartContext = {
@@ -86,10 +89,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, [items, ready]);
 
   function add(item: CartItem) {
-    if (!signedIn) return false;
+    if (!signedIn || !Number.isSafeInteger(item.quantity) || item.quantity < minimumFor(item)) return false;
     const existing = items.find((i) => key(i) === key(item));
     if (
-      (existing?.quantity ?? 0) + item.quantity > item.stock ||
+      (existing?.quantity ?? 0) + item.quantity > Math.min(item.stock, MAX_ORDER_QUANTITY) ||
       (!existing && items.length >= 100)
     )
       return false;
@@ -113,14 +116,15 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setItems((previous) =>
       previous.map((i) =>
         key(i) === key(item)
-          ? { ...i, quantity: Math.max(1, Math.min(i.stock, amount)) }
+          ? { ...i, quantity: Math.max(minimumFor(i), Math.min(i.stock, MAX_ORDER_QUANTITY, amount)) }
           : i,
       ),
     );
   }
   const url = whatsappOrderUrl(items, reference, en);
+  const validQuantities = items.every(i => Number.isSafeInteger(i.quantity) && i.quantity >= minimumFor(i) && i.quantity <= Math.min(i.stock, MAX_ORDER_QUANTITY));
   function confirmCart() {
-    if (!signedIn || !url || checkout.busy) return;
+    if (!signedIn || !url || checkout.busy || !validQuantities) return;
     void checkout.checkout(reference,items.map(({postId,variantId,quantity,price})=>({postId,variantId,quantity,price})),en,()=>{
       setItems([]);
       setOpen(false);
@@ -157,6 +161,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
                           {item.seller}
                           {item.options ? " · " + item.options : ""}
                         </p>
+                        {minimumFor(item) > 1 && <p className="text-xs text-muted-foreground">Min. {minimumFor(item)} {en ? "pcs" : "pièces"}</p>}
                         <p className="text-xs font-semibold">
                           {money(item.price)} / {en ? "unit" : "unité"}
                         </p>
@@ -179,7 +184,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
                       <div className="flex items-center gap-3 rounded-lg border">
                         <button
                           type="button"
-                          disabled={checkout.busy || item.quantity <= 1}
+                          disabled={checkout.busy || item.quantity <= minimumFor(item)}
                           aria-label="−"
                           onClick={() => quantity(item, item.quantity - 1)}
                           className="p-2 disabled:opacity-40"
@@ -191,7 +196,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
                         </span>
                         <button
                           type="button"
-                          disabled={checkout.busy || item.quantity >= item.stock}
+                          disabled={checkout.busy || item.quantity >= Math.min(item.stock, MAX_ORDER_QUANTITY)}
                           aria-label="+"
                           onClick={() => quantity(item, item.quantity + 1)}
                           className="p-2 disabled:opacity-40"
@@ -220,8 +225,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
                   : "Envoyez tout votre panier à DealCity dans un seul message WhatsApp. DealCity vous accompagne pour le paiement et la livraison."}
               </p>
               {checkout.error && <p role="alert" className="text-sm text-red-600">{checkout.error}</p>}
+              {!validQuantities && <p role="alert" className="text-xs text-red-600">{en ? "Check minimum quantities and available stock." : "Vérifiez les quantités minimales et le stock disponible."}</p>}
               {url && (
-                <button type="button" onClick={confirmCart} disabled={!signedIn || checkout.busy}
+                <button type="button" onClick={confirmCart} disabled={!signedIn || checkout.busy || !validQuantities}
                   title={!signedIn ? (en ? "Sign in to order." : "Connectez-vous pour commander.") : undefined}
                   className={`block w-full rounded-xl p-3 text-center font-bold text-white disabled:cursor-not-allowed ${signedIn ? "bg-[#6ab344] disabled:opacity-50" : "bg-gray-400"}`}>
                   {checkout.busy ? (en ? "Recording order…" : "Enregistrement…") : en ? "Order with DealCity" : "Commander auprès de DealCity"}

@@ -6,6 +6,7 @@ import { useLanguage } from "@/components/LanguageProvider";
 import { cn } from "@/lib/utils";
 import {
   publishedVariantPrice,
+  minimumOrderQuantity,
   purchasablePublishedVariant,
   publishedVariants,
   selectedPublishedVariant,
@@ -95,6 +96,7 @@ export default function PublishedVariants({
           const stock = variant.stock;
           const price = publishedVariantPrice(variant, post);
           const available = purchasablePublishedVariant(variant, post);
+          const minimum = minimumOrderQuantity(post.content);
           return (
             <button
               key={variant.id}
@@ -131,7 +133,7 @@ export default function PublishedVariants({
                 </span>
               </span>
               <span className={cn("rounded-md px-1.5 py-1 text-center text-[10px] font-bold", active ? "bg-[#4a90e2] text-white" : "bg-muted text-foreground")}>
-                {!available ? (en ? "Unavailable" : "Indisponible") : active ? (en ? "Selected" : "Sélectionnée") : (en ? "Select" : "Sélectionner")}
+                {!available ? (stock > 0 && stock < minimum ? (en ? `Minimum: ${minimum}` : `Minimum : ${minimum}`) : (en ? "Unavailable" : "Indisponible")) : active ? (en ? "Selected" : "Sélectionnée") : (en ? "Select" : "Sélectionner")}
               </span>
             </button>
           );

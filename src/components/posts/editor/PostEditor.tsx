@@ -24,7 +24,7 @@ import {
   SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { useLanguage } from "@/components/LanguageProvider";
-import { generateCombinations, variantKey, variantsFromDrafts, type VariantDraft } from "@/lib/product-options";
+import { generateCombinations, variantKey, variantsFromDrafts, validMinimumOrderQuantity, MAX_ORDER_QUANTITY, type VariantDraft } from "@/lib/product-options";
 import VariantEditor from "@/components/commerce/VariantEditor";
 import { POST_CATEGORIES } from "@/lib/post-categories";
 import { canPublishForSeller } from "@/lib/seller-creator-access";
@@ -162,7 +162,7 @@ const CITIES_WITH_QUARTERS: Record<string, string[]> = {
 
 export default function PostEditor() {
   const { user } = useSession();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const mutation = useSubmitPostMutation();
   const router = useRouter();
   const { toast } = useToast();
@@ -172,6 +172,7 @@ export default function PostEditor() {
   const [price, setPrice] = useState("");
   const [priceType, setPriceType] = useState("Prix taxer / Discutable");
   const [stock, setStock] = useState("1");
+  const [minimumQuantity, setMinimumQuantity] = useState("1");
   const [variantDrafts, setVariantDrafts] = useState<VariantDraft[]>([]);
   const variantResult = useMemo(() => {
     try { return variantsFromDrafts(variantDrafts); } catch { return null; }
@@ -267,6 +268,7 @@ export default function PostEditor() {
           } catch {}
         }
         setStock(draft.stock || "1");
+        setMinimumQuantity(String(draft.minimumQuantity ?? "1"));
         setCity(draft.city || "");
         setNeighborhood(draft.neighborhood || "");
         setTargetUserId(draft.targetUserId || "me");
@@ -282,13 +284,13 @@ export default function PostEditor() {
     const save = () => {
       try {
         sessionStorage.setItem(draftKey, JSON.stringify({
-          productName, category, price, priceType, variantDrafts, stock, city, neighborhood,
+          productName, category, price, priceType, variantDrafts, stock, minimumQuantity, city, neighborhood,
           targetUserId, description: descriptionDraft,
         }));
       } catch {}
     };
     save();
-  }, [draftReady, draftKey, productName, category, price, priceType, variantDrafts, stock, city, neighborhood, targetUserId, descriptionDraft]);
+  }, [draftReady, draftKey, productName, category, price, priceType, variantDrafts, stock, minimumQuantity, city, neighborhood, targetUserId, descriptionDraft]);
 
   const description = editor?.getText({ blockSeparator: "\n" }) || "";
 
@@ -298,6 +300,7 @@ export default function PostEditor() {
     (variantDrafts.length > 0 || (Number.isInteger(Number(price)) && Number(price) > 0)) &&
     priceType.trim() !== "" &&
     (variantDrafts.length > 0 ? validVariants : stock.trim() !== "" && Number.isInteger(Number(stock)) && Number(stock) >= 0) &&
+    minimumQuantity.trim() !== "" && validMinimumOrderQuantity(Number(minimumQuantity)) &&
     city.trim() !== "" &&
     neighborhood.trim() !== "" &&
     attachments.every(a => !!a.mediaId && !a.isUploading);
@@ -319,6 +322,7 @@ export default function PostEditor() {
         category,
         mediaIds: attachments.map((a: any) => a.mediaId).filter(Boolean) as string[],
         stock: finalStock,
+        minimumQuantity: Number(minimumQuantity),
         city: formattedCity,
         neighborhood: formattedNeighborhood,
         targetUserId: isAdmin && targetUserId !== "me" ? targetUserId : undefined,
@@ -336,6 +340,7 @@ export default function PostEditor() {
           setPriceType("Prix taxer / Discutable");
           setVariantDrafts([]);
           setStock("1");
+          setMinimumQuantity("1");
           setCity("");
           setNeighborhood("");
           setTargetUserId("me");
@@ -493,6 +498,15 @@ export default function PostEditor() {
           </span>
         </div>
       </div>
+
+      <label className="block space-y-1">
+        <span className="text-xs font-bold">{lang === "en" ? "Minimum order quantity" : "Quantité minimale à commander"}</span>
+        <input type="number" min={1} max={MAX_ORDER_QUANTITY} step={1} required
+          value={minimumQuantity} onChange={e => setMinimumQuantity(e.target.value)}
+          className="w-full h-12 px-4 rounded-2xl bg-[#f8faff] dark:bg-zinc-800/50 border border-[#4a90e2]/10 text-sm font-bold" />
+        <span className="block text-xs text-muted-foreground">{lang === "en" ? "Minimum pieces per selected variant (1 for retail)." : "Nombre minimum de pièces par variante sélectionnée (1 pour la vente à l’unité)."}</span>
+        {!validMinimumOrderQuantity(Number(minimumQuantity)) && <span className="block text-xs text-red-600">{lang === "en" ? "Enter a whole number from 1 to 100,000." : "Saisissez un entier entre 1 et 100 000."}</span>}
+      </label>
 
       <VariantEditor drafts={variantDrafts} onChange={setVariantDrafts} basePrice={price} />
       {variantDrafts.length > 0 && (!validVariants

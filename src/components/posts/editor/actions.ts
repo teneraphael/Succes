@@ -8,13 +8,14 @@ import { getPostCategory } from "@/lib/post-categories";
 import { canPublishForSeller } from "@/lib/seller-creator-access";
 
 import { z } from "zod";
-import { extractProductPrice, validateExplicitVariants, type ProductAttributeInput, type VariantInput } from "@/lib/product-options";
+import { extractProductPrice, withMinimumOrderQuantity, minimumOrderQuantity, validateExplicitVariants, type ProductAttributeInput, type VariantInput } from "@/lib/product-options";
 
 interface SubmitPostInput {
   category?: string;
   content: string;
   mediaIds: string[];
   stock: number;
+  minimumQuantity?: number;
   city?: string;
   neighborhood?: string;
   targetUserId?: string;
@@ -61,7 +62,7 @@ export async function submitPost(input: SubmitPostInput) {
     // 1. Création du Post avec la ville et le quartier
     const post = await tx.post.create({
       data: {
-        content,
+        content: withMinimumOrderQuantity(content, input.minimumQuantity ?? minimumOrderQuantity(content)),
         category: getPostCategory(input.category),
         userId: finalAuthorId,
         stock: validatedStock,

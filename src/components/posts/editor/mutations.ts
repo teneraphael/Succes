@@ -16,6 +16,7 @@ interface SubmitPostArgs {
   category?: string;
   content: string;
   mediaIds: string[];
+  minimumQuantity?: number;
   stock: number; 
   city?: string;          // 👈 Ajouté
   neighborhood?: string;  // 👈 Ajouté
@@ -30,8 +31,8 @@ export function useSubmitPostMutation() {
 
   const mutation = useMutation({
     // mutationFn transmet maintenant proprement le payload complet avec city et neighborhood
-    mutationFn: ({ content, category, mediaIds, stock, city, neighborhood, targetUserId, attributes, variants }: SubmitPostArgs) =>
-      submitPost({ content, category, mediaIds, stock, city, neighborhood, targetUserId, attributes, variants }),
+    mutationFn: ({ content, category, mediaIds, stock, minimumQuantity, city, neighborhood, targetUserId, attributes, variants }: SubmitPostArgs) =>
+      submitPost({ content, category, mediaIds, stock, minimumQuantity, city, neighborhood, targetUserId, attributes, variants }),
 
     onSuccess: async (newPost) => {
       // 🌟 SÉCURITÉ TS : Empêche l'insertion d'une valeur nulle dans le cache si le serveur échoue à renvoyer le post

@@ -119,6 +119,23 @@ test('direct and intercepted galleries share the same checkout, with the selecte
       assert.equal(dialog.querySelector('[aria-label="Quantité"]').value,'3');
       await act(async () => [...dialog.querySelectorAll('button')].find(b=>b.textContent==='Fermer la commande').click());
     }
+    post.content=options.withMinimumOrderQuantity(post.content,5);
+    await act(async()=>root.render(React.createElement(routes[1],{params})));
+    const orderMinimum = [...document.querySelectorAll('button')].find(b=>b.textContent.includes('Commander') && b.textContent.includes('Min. 5'));
+    assert.equal(orderMinimum.disabled,false);
+    await act(async()=>orderMinimum.click());
+    const minimumDialog=document.querySelector('[role="dialog"]');
+    const belowMinimum=[...minimumDialog.querySelectorAll('[aria-pressed]')].find(b=>b.textContent.includes('Bleu'));
+    assert.equal(belowMinimum.disabled,true);
+    const adequate=[...minimumDialog.querySelectorAll('[aria-pressed]')].find(b=>b.textContent.includes('Noir'));
+    await act(async()=>adequate.click());
+    const qty=minimumDialog.querySelector('[aria-label="Quantité"]');
+    assert.equal(qty.value,'5');
+    assert.equal(qty.min,'5');
+    assert.equal(minimumDialog.querySelector('[aria-label="Diminuer la quantité"]').disabled,true);
+    await act(async()=>[...minimumDialog.querySelectorAll('button')].find(b=>b.textContent==='Ajouter au panier').click());
+    assert.equal(added.at(-1).minimumQuantity,5);
+    assert.equal(added.at(-1).quantity,5);
   } finally {
     await act(async () => root.unmount());
     dom.window.close();
@@ -134,7 +151,7 @@ test('a logged-out visitor cannot checkout a retained cart; signing in enables c
   try {
     let user = null;
     const requests = [];
-    const item = {postId:'shoes',variantId:'black',title:'Chaussures',options:'Noir',price:5000,stock:7,quantity:2,seller:'Boutique'};
+    const item = {postId:'shoes',variantId:'black',title:'Chaussures',options:'Noir',price:5000,stock:7,quantity:2,minimumQuantity:2,seller:'Boutique'};
     window.sessionStorage.setItem('dealcity:cart:v1',JSON.stringify([item]));
     const options = load('src/lib/product-options.ts');
     const whatsapp = load('src/lib/whatsapp-order.ts', {'./product-options':options});
@@ -142,7 +159,7 @@ test('a logged-out visitor cannot checkout a retained cart; signing in enables c
     const cart = load('src/components/commerce/Cart.tsx', {
       '@/app/(main)/SessionProvider':{useSession:()=>({user})},
       '@/components/LanguageProvider':{useLanguage:()=>({lang:'fr'})},
-      '@/lib/whatsapp-order':whatsapp,
+      '@/lib/whatsapp-order':whatsapp, '@/lib/product-options':options,
       './use-stock-checkout':{useStockCheckout:()=>({busy:false,error:'',clearError(){},checkout:async(...args)=>requests.push(args)})},
       '@/components/ui/dialog':{Dialog:({open,children})=>open?React.createElement('section',{'role':'dialog'},children):null,
         DialogContent:passthrough,DialogTitle:passthrough,DialogDescription:passthrough}
@@ -158,6 +175,8 @@ test('a logged-out visitor cannot checkout a retained cart; signing in enables c
     user={id:'buyer'};
     await act(async()=>root.render(view()));
     assert.equal(confirm().disabled,false);
+    assert.equal(document.querySelector('[aria-label="−"]').disabled,true);
+    assert.match(document.querySelector('[role="dialog"]').textContent,/Min. 2 pièces/);
     await act(async()=>confirm().click());
     assert.equal(requests.length,1);
   } finally {

@@ -14,7 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useLanguage } from "@/components/LanguageProvider";
 import Link from "next/link";
 import VariantEditor from "@/components/commerce/VariantEditor";
-import { productPrice, variantDraftsFromPublished, variantsFromDrafts, type VariantDraft } from "@/lib/product-options";
+import { productPrice, minimumOrderQuantity, validMinimumOrderQuantity, MAX_ORDER_QUANTITY, variantDraftsFromPublished, variantsFromDrafts, type VariantDraft } from "@/lib/product-options";
 import { useQueryClient } from "@tanstack/react-query";
 
 const isExternalImage = (url: string) =>
@@ -24,6 +24,7 @@ export default function MyPostsClient({ posts }: { posts: PostData[] }) {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editContent, setEditContent] = useState("");
+  const [editMinimum, setEditMinimum] = useState("1");
   const [isLoading, setIsLoading] = useState(false);
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -31,7 +32,7 @@ export default function MyPostsClient({ posts }: { posts: PostData[] }) {
   const [variantDrafts, setVariantDrafts] = useState<VariantDraft[]>([]);
   const [variantError, setVariantError] = useState("");
   const [savingVariants, setSavingVariants] = useState(false);
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
 
   async function handleDelete(id: string) {
     if (!confirm(t.delete_comment_desc)) return;
@@ -59,7 +60,9 @@ export default function MyPostsClient({ posts }: { posts: PostData[] }) {
   async function handleSaveEdit(id: string) {
     setIsLoading(true);
     try {
-      await updatePost(id, editContent, false);
+      await updatePost(id, editContent, false, Number(editMinimum));
+      await queryClient.invalidateQueries({predicate: q => q.queryKey.includes("post-feed") || q.queryKey.includes("post-details") || q.queryKey.includes("user-posts")});
+      router.refresh();
       setEditingId(null);
     } catch {
       alert(t.error_loading);
@@ -171,10 +174,16 @@ export default function MyPostsClient({ posts }: { posts: PostData[] }) {
                         onChange={(e) => setEditContent(e.target.value)}
                         className="text-sm rounded-2xl bg-muted/50 border-none focus-visible:ring-[#4a90e2] shadow-inner"
                       />
+                      <label className="block space-y-1 text-xs font-bold">
+                        {lang === "en" ? "Minimum order quantity" : "Quantité minimale à commander"}
+                        <input type="number" min={1} max={MAX_ORDER_QUANTITY} step={1} value={editMinimum}
+                          onChange={e => setEditMinimum(e.target.value)} className="w-full rounded-xl border bg-background p-2 text-sm" />
+                        <span className="block font-normal text-muted-foreground">{lang === "en" ? "Per selected variant." : "Par variante sélectionnée."}</span>
+                      </label>
                       <div className="flex gap-2">
                         <button
                           onClick={() => handleSaveEdit(post.id)}
-                          disabled={isLoading}
+                          disabled={isLoading || !validMinimumOrderQuantity(Number(editMinimum))}
                           className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#4a90e2] hover:bg-[#357abd] text-white text-xs font-black uppercase tracking-widest transition-all active:scale-95 disabled:opacity-50"
                         >
                           {isLoading
@@ -197,6 +206,7 @@ export default function MyPostsClient({ posts }: { posts: PostData[] }) {
                         <p className="font-black text-base md:text-lg tracking-tight line-clamp-2 leading-tight text-foreground">
                           {post.content}
                         </p>
+                        <p className="mt-1 text-xs text-muted-foreground">{lang === "en" ? "Minimum order" : "Commande minimale"} : {minimumOrderQuantity(post.content)}</p>
                         <div className="flex items-center gap-3 mt-2">
                           <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/10 text-rose-500 text-[11px] font-black uppercase italic">
                             <Heart className="size-3 fill-rose-500" /> {post._count.likes}
@@ -223,7 +233,7 @@ export default function MyPostsClient({ posts }: { posts: PostData[] }) {
 
                   {/* Modifier */}
                   <button
-                    onClick={() => { setEditingId(post.id); setEditContent(post.content); }}
+                    onClick={() => { setEditingId(post.id); setEditContent(post.content); setEditMinimum(String(minimumOrderQuantity(post.content))); }}
                     className="p-2 rounded-xl text-muted-foreground hover:bg-muted transition-all active:scale-90"
                   >
                     <Pencil className="size-5" />

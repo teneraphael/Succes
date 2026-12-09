@@ -23,6 +23,33 @@ export function productPrice(post: { price?: number | null; content: string }) {
   return post.price && post.price > 0 ? post.price : extractProductPrice(post.content);
 }
 
+// Store the seller's minimum alongside the existing structured product header.
+export const MAX_ORDER_QUANTITY = 100000;
+const minimumLine = /^[ \t]*QUANTITÉ MINIMALE[ \t]*:[ \t]*(\d+)[ \t]*$/i;
+const minimumLabel = /^[ \t]*QUANTITÉ MINIMALE[ \t]*:/i;
+function productHeader(content: string) {
+  const lines = content.split(/\r?\n/);
+  const index = lines.findIndex(line => /^[ \t]*DESCRIPTION[ \t]*:/i.test(line));
+  return index < 0 ? {header:lines, description:[]} : {header:lines.slice(0,index), description:lines.slice(index)};
+}
+export function validMinimumOrderQuantity(value: number) {
+  return Number.isSafeInteger(value) && value >= 1 && value <= MAX_ORDER_QUANTITY;
+}
+export function minimumOrderQuantity(content: string) {
+  const {header} = productHeader(content);
+  const value = Number(header.find(line => minimumLine.test(line))?.match(minimumLine)?.[1] ?? 1);
+  return validMinimumOrderQuantity(value) ? value : 1;
+}
+export function withMinimumOrderQuantity(content: string, minimum: number) {
+  if (!validMinimumOrderQuantity(minimum)) throw new Error("La quantité minimale doit être un entier compris entre 1 et 100 000.");
+  const {header, description} = productHeader(content);
+  const clean = header.filter(line => !minimumLabel.test(line));
+  while (clean.length && !clean.at(-1)?.trim()) clean.pop();
+  const result = [...clean, ...(minimum > 1 ? [" QUANTITÉ MINIMALE : " + minimum] : [])];
+  if (description.length) result.push("", ...description);
+  return result.join("\n");
+}
+
 export function productTitle(content: string) {
   return content.match(/(?:^|\n)\s*PRODUIT\s*:\s*([^\n]+)/i)?.[1].trim() || "Article DealCity";
 }
@@ -58,7 +85,7 @@ export function publishedVariantPrice(variant: PublishedVariant, post: { price?:
 
 export function purchasablePublishedVariant(variant: PublishedVariant, post: { price?: number | null; content: string }) {
   const price = publishedVariantPrice(variant, post);
-  return variant.stock > 0 && Number.isSafeInteger(price) && price > 0;
+  return variant.stock >= minimumOrderQuantity(post.content) && Number.isSafeInteger(price) && price > 0;
 }
 
 export type VariantDraft = {

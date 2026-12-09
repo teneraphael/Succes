@@ -1,6 +1,6 @@
 "use server";
 
-import { extractProductPrice, validateExplicitVariants, variantKey, type VariantInput } from "@/lib/product-options";
+import { extractProductPrice, minimumOrderQuantity, withMinimumOrderQuantity, validateExplicitVariants, variantKey, type VariantInput } from "@/lib/product-options";
 import { z } from "zod";
 
 import { validateRequest } from "@/auth";
@@ -62,7 +62,7 @@ export async function deletePost(postId: string) {
   revalidatePath("/"); // Rafraîchit aussi l'accueil
 }
 
-export async function updatePost(postId: string, content: string, republish: boolean = false) {
+export async function updatePost(postId: string, content: string, republish: boolean = false, minimumQuantity?: number) {
   const { user } = await validateRequest();
   if (!user) throw new Error("Non autorisé");
 
@@ -72,7 +72,7 @@ export async function updatePost(postId: string, content: string, republish: boo
   await prisma.post.update({
     where: { id: postId },
     data: {
-      content: content,
+      content: withMinimumOrderQuantity(content, minimumQuantity ?? minimumOrderQuantity(post.content)),
       price: extractProductPrice(content) || post.price,
       // Si republish est true, on met à jour la date pour faire remonter le post
       ...(republish && { createdAt: new Date() }),
@@ -80,6 +80,8 @@ export async function updatePost(postId: string, content: string, republish: boo
   });
 
   revalidatePath("/seller/posts");
+  revalidatePath("/seller/articles");
+  revalidatePath(`/posts/${postId}`);
   revalidatePath("/");
 }
 
