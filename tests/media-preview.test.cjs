@@ -96,3 +96,46 @@ test('renders preview controls on touch, retries image failures, and uses video 
     global.IS_REACT_ACT_ENVIRONMENT = oldAct;
   }
 });
+
+test('recognizes phone HEIC when wrongly labeled, and keeps aspect ratio without enlarging', () => {
+  const heic = Buffer.from("AAAAHGZ0eXBoZWljAAAAAG1pZjFoZWljbWlhZgAAAVZtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAACJpbG9jAAAAAERAAAEAAQAAAAABegABAAAAAAAAANUAAAAjaWluZgAAAAAAAQAAABVpbmZlAgAAAAABAABodmMxAAAAAA5waXRtAAAAAAABAAAA1mlwcnAAAAC3aXBjbwAAAHhodmNDAQNwAAAAkAAAAAAAHvAA/P34+AAADwNgAAEAGEABDAH//wNwAAADAJAAAAMAAAMAHroCQGEAAQArQgEBA3AAAAMAkAAAAwAAAwAeoCCBhZbqSSmubgIaDAgAAAMAyAAAAwAIQGIAAQAHRAHBcrAiQAAAABNjb2xybmNseAABAA0ABoAAAAAUaXNwZQAAAAAAAABAAAAAYAAAABBwaXhpAAAAAAMICAgAAAAXaXBtYQAAAAAAAAABAAEEgQIDBAAAAN1tZGF0AAAA0SgBrwT42/LpOu3/5MP///5Xruy/yYmkmrm6hn4PxkjS/hzz//Qd1PCOKXqekrsM/9YKrKMGVoNzYp38VxKe42YqlylO7W5a1YJIsgvntNOFkYCK0HnplwpQO/eP7NwmJ3unS3k5pQHkSaZ7UF34uuxQaQVVLlKd2ty2m/wAe1x2239W7NFCGzTfpJTN9Z5b6jxHzI9QZp+feuidMrQsAhYlZLKU/7eHYS3o9PkNWM7RcHO61x+jtcqX4s2T6JuytQ8QH/1gqsowZWg06i8T1C/+", "base64");
+  assert.equal(preview.isHeifImage(heic), true);
+  assert.equal(preview.mediaMimeType({name:'IMG_20261209.HEIC',type:'image/jpeg'}),'image/heic');
+  assert.equal(preview.mediaMimeType({name:'IMG_20261209.TIF',type:''}),'image/tiff');
+  assert.equal(JSON.stringify(preview.resizedPhotoDimensions(4000,3000)),JSON.stringify({width:2560,height:1920}));
+  assert.equal(JSON.stringify(preview.resizedPhotoDimensions(64,96)),JSON.stringify({width:64,height:96}));
+});
+
+test('server really converts HEIC, TIFF, rotated JPEG, AVIF, transparent PNG and refuses corrupt images', async () => {
+  const sharp = require('sharp');
+  const {normalizePhoto} = load('src/lib/normalize-photo.ts', {
+    './media-preview':preview, sharp:{__esModule:true,default:sharp},
+    'heic-decode':{__esModule:true,default:require('heic-decode')},
+  }, {Buffer});
+  const logo = await sharp({create:{width:100,height:40,channels:4,background:'#ffffff'}}).png().toBuffer();
+  const realHeic = Buffer.from("AAAAHGZ0eXBoZWljAAAAAG1pZjFoZWljbWlhZgAAAVZtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAACJpbG9jAAAAAERAAAEAAQAAAAABegABAAAAAAAAANUAAAAjaWluZgAAAAAAAQAAABVpbmZlAgAAAAABAABodmMxAAAAAA5waXRtAAAAAAABAAAA1mlwcnAAAAC3aXBjbwAAAHhodmNDAQNwAAAAkAAAAAAAHvAA/P34+AAADwNgAAEAGEABDAH//wNwAAADAJAAAAMAAAMAHroCQGEAAQArQgEBA3AAAAMAkAAAAwAAAwAeoCCBhZbqSSmubgIaDAgAAAMAyAAAAwAIQGIAAQAHRAHBcrAiQAAAABNjb2xybmNseAABAA0ABoAAAAAUaXNwZQAAAAAAAABAAAAAYAAAABBwaXhpAAAAAAMICAgAAAAXaXBtYQAAAAAAAAABAAEEgQIDBAAAAN1tZGF0AAAA0SgBrwT42/LpOu3/5MP///5Xruy/yYmkmrm6hn4PxkjS/hzz//Qd1PCOKXqekrsM/9YKrKMGVoNzYp38VxKe42YqlylO7W5a1YJIsgvntNOFkYCK0HnplwpQO/eP7NwmJ3unS3k5pQHkSaZ7UF34uuxQaQVVLlKd2ty2m/wAe1x2239W7NFCGzTfpJTN9Z5b6jxHzI9QZp+feuidMrQsAhYlZLKU/7eHYS3o9PkNWM7RcHO61x+jtcqX4s2T6JuytQ8QH/1gqsowZWg06i8T1C/+", "base64");
+  const heic = await normalizePhoto(realHeic, logo);
+  assert.equal(heic.type,'image/jpeg');
+  const metadata = await sharp(heic.buffer).metadata();
+  assert.equal(metadata.format,'jpeg');
+  assert.equal(metadata.width,64);
+  assert.equal(metadata.height,96);
+  const stats = await sharp(heic.buffer).stats();
+  assert.ok(stats.channels[0].max>100 && stats.channels[2].max>100);
+  const rotated = await sharp({create:{width:4000,height:3000,channels:3,background:'#fa3300'}}).jpeg().withMetadata({orientation:6}).toBuffer();
+  const normalized = await normalizePhoto(rotated,logo);
+  const rotatedMeta = await sharp(normalized.buffer).metadata();
+  assert.equal(rotatedMeta.width,1920);
+  assert.equal(rotatedMeta.height,2560);
+  assert.equal(rotatedMeta.orientation,undefined);
+  const image=sharp({create:{width:50,height:30,channels:3,background:'purple'}});
+  for (const source of [await image.clone().tiff().toBuffer(),await image.clone().avif().toBuffer()]) {
+    const result=await normalizePhoto(source,logo);
+    assert.equal((await sharp(result.buffer).metadata()).format,'jpeg');
+  }
+  const transparent=await sharp({create:{width:50,height:30,channels:4,background:'#ff000080'}}).png().toBuffer();
+  const png=await normalizePhoto(transparent);
+  assert.equal(png.type,'image/webp');
+  assert.equal((await sharp(png.buffer).metadata()).hasAlpha,true);
+  await assert.rejects(normalizePhoto(Buffer.from('not a valid image')));
+});
