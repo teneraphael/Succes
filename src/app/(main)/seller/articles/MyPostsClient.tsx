@@ -4,15 +4,18 @@ import { PostData } from "@/lib/types";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Trash2, MessageSquare, Heart, Loader2,
-  Pencil, RefreshCw, Check, ArrowLeft, Package, Sparkles
+  Pencil, RefreshCw, Check, ArrowLeft, Package, Sparkles, SlidersHorizontal
 } from "lucide-react";
-import { deletePost, updatePost } from "./actions";
+import { deletePost, updatePost, updatePostVariants } from "./actions";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { Textarea } from "@/components/ui/textarea";
 import { useLanguage } from "@/components/LanguageProvider";
 import Link from "next/link";
+import VariantEditor from "@/components/commerce/VariantEditor";
+import { productPrice, variantDraftsFromPublished, variantsFromDrafts, type VariantDraft } from "@/lib/product-options";
+import { useQueryClient } from "@tanstack/react-query";
 
 const isExternalImage = (url: string) =>
   url.includes("ufs.sh") || url.includes("utfs.io") || url.includes("lh3.googleusercontent.com");
@@ -23,6 +26,11 @@ export default function MyPostsClient({ posts }: { posts: PostData[] }) {
   const [editContent, setEditContent] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const [variantEditingId, setVariantEditingId] = useState<string | null>(null);
+  const [variantDrafts, setVariantDrafts] = useState<VariantDraft[]>([]);
+  const [variantError, setVariantError] = useState("");
+  const [savingVariants, setSavingVariants] = useState(false);
   const { t } = useLanguage();
 
   async function handleDelete(id: string) {
@@ -57,6 +65,29 @@ export default function MyPostsClient({ posts }: { posts: PostData[] }) {
       alert(t.error_loading);
     } finally {
       setIsLoading(false);
+    }
+  }
+
+  function editVariants(post: PostData) {
+    setVariantEditingId(post.id);
+    setVariantDrafts(variantDraftsFromPublished(post.variants ?? [], productPrice(post)));
+    setVariantError("");
+  }
+
+  async function saveVariants(postId: string) {
+    setSavingVariants(true);
+    setVariantError("");
+    try {
+      const {variants} = variantsFromDrafts(variantDrafts);
+      if (!variants.length) throw new Error("Ajoutez au moins une variante.");
+      await updatePostVariants(postId, variants);
+      await queryClient.invalidateQueries({predicate: q => q.queryKey.includes("post-feed") || q.queryKey.includes("post-details") || q.queryKey.includes("user-posts")});
+      setVariantEditingId(null);
+      router.refresh();
+    } catch (error) {
+      setVariantError(error instanceof Error ? error.message : "Impossible d'enregistrer les variantes.");
+    } finally {
+      setSavingVariants(false);
     }
   }
 
@@ -198,6 +229,11 @@ export default function MyPostsClient({ posts }: { posts: PostData[] }) {
                     <Pencil className="size-5" />
                   </button>
 
+                  {/* Modifier les variantes exactes */}
+                  <button type="button" onClick={() => editVariants(post)} title="Modifier les variantes" aria-label="Modifier les variantes" className="p-2 rounded-xl text-[#4a90e2] hover:bg-[#4a90e2]/10">
+                    <SlidersHorizontal className="size-5" />
+                  </button>
+
                   {/* Supprimer */}
                   <button
                     onClick={() => handleDelete(post.id)}
@@ -211,6 +247,17 @@ export default function MyPostsClient({ posts }: { posts: PostData[] }) {
                   </button>
                 </div>
               </div>
+              {variantEditingId === post.id && (
+                <div className="mt-4 space-y-3">
+                  <p className="text-xs text-muted-foreground">Corrigez chaque combinaison avec son prix et son stock réels. Les photos et la publication restent inchangées.</p>
+                  <VariantEditor drafts={variantDrafts} onChange={setVariantDrafts} basePrice={String(productPrice(post) || "")}/>
+                  {variantError && <p role="alert" className="text-sm text-red-600">{variantError}</p>}
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" disabled={savingVariants} onClick={() => saveVariants(post.id)} className="rounded-xl bg-[#4a90e2] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Enregistrer les variantes</button>
+                    <button type="button" disabled={savingVariants} onClick={() => setVariantEditingId(null)} className="rounded-xl border px-4 py-2 text-sm font-semibold">Annuler</button>
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
         ))}

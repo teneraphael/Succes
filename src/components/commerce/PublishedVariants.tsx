@@ -61,7 +61,13 @@ export default function PublishedVariants({
       </p>
     );
   }
-  if (!selection.variants.length) return null;
+  if (!selection.variants.length) {
+    return post.variants?.length ? (
+      <p className={cn("p-2 text-xs font-semibold text-amber-600", className)}>
+        {en ? "Variants need to be corrected by the seller." : "Variantes à corriger par le vendeur."}
+      </p>
+    ) : null;
+  }
 
   const label = en ? "Choose one variant" : "Sélectionnez une variante";
   return (
