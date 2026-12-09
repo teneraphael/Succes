@@ -17,7 +17,7 @@ import {
 } from "@/lib/product-options";
 import {
   orderLine,
-  sellerWhatsApp,
+  createOrderReference,
   whatsappOrderUrl,
 } from "@/lib/whatsapp-order";
 import { useCart } from "./Cart";
@@ -60,6 +60,7 @@ export default function OrderButton({
   const [variantId, setVariantId] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [error, setError] = useState("");
+  const [reference, setReference] = useState("");
   const basePrice = Number(productPrice(post)) || 0;
   const combinations = (value: unknown): Record<string, string> =>
     value && typeof value === "object" && !Array.isArray(value)
@@ -78,7 +79,6 @@ export default function OrderButton({
     Number(v.stock) > 0 &&
     (Number(v.price) || basePrice) > 0 &&
     Object.keys(combinations(v.combinations)).length > 0;
-  const phone = sellerWhatsApp(post);
   const attributeNames = [
     ...new Set(
       variants.flatMap((v) =>
@@ -109,6 +109,7 @@ export default function OrderButton({
     setVariantId((match ?? variants.find(purchasable))?.id ?? null);
     setQuantity(1);
     setError("");
+    setReference(createOrderReference());
     setOpen(true);
   }
   const isOwner = Boolean(user?.id && user.id === post.user.id);
@@ -119,8 +120,8 @@ export default function OrderButton({
     variant ? optionsLabel(chosen) : "",
   );
   const url =
-    phone && stock >= quantity && !isOwner && !post.variantsUnavailable
-      ? whatsappOrderUrl(phone, [line], en)
+    stock >= quantity && !isOwner && !post.variantsUnavailable
+      ? whatsappOrderUrl([line], reference, en)
       : null;
 
   function selectAttribute(index: number, value: string) {
@@ -154,7 +155,14 @@ export default function OrderButton({
   }
 
   function add() {
-    if (!phone || !stock || quantity < 1 || quantity > stock || price <= 0)
+    if (
+      isOwner ||
+      post.variantsUnavailable ||
+      !stock ||
+      quantity < 1 ||
+      quantity > stock ||
+      price <= 0
+    )
       return;
     if (
       !cart.add({
@@ -166,7 +174,6 @@ export default function OrderButton({
         title: productTitle(post.content),
         seller: post.user.displayName,
         sellerId: post.user.id,
-        phone,
         options: variant
           ? optionsLabel(variant.combinations as Record<string, string>)
           : "",
@@ -318,13 +325,6 @@ export default function OrderButton({
               {error}
             </p>
           )}
-          {!phone && (
-            <p role="alert" className="text-sm text-red-600">
-              {en
-                ? "Seller WhatsApp number unavailable."
-                : "Numéro WhatsApp du vendeur indisponible."}
-            </p>
-          )}
           <button
             disabled={!url}
             type="button"
@@ -335,8 +335,8 @@ export default function OrderButton({
           </button>
           <p className="text-xs text-muted-foreground">
             {en
-              ? "WhatsApp opens with your order ready to send. Payment and delivery are arranged with the seller."
-              : "Votre commande sera préparée dans WhatsApp. Le paiement et la livraison se règlent directement avec le vendeur."}
+              ? "WhatsApp opens with your order ready to send. DealCity will help arrange payment and delivery."
+              : "Votre commande sera préparée dans WhatsApp. DealCity vous accompagne pour le paiement et la livraison."}
           </p>
           {url ? (
             <a
