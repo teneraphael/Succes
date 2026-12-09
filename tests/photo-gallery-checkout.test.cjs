@@ -1,0 +1,95 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const ts = require('typescript');
+const React = require('react');
+const { JSDOM } = require('jsdom');
+const { createRoot } = require('react-dom/client');
+const { act } = React;
+
+function load(file, mocks = {}) {
+  const exports = {};
+  const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+  const code = ts.transpileModule(source, { compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
+    jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true,
+  }}).outputText;
+  vm.runInNewContext(code, { exports, window: global.window, document: global.document,
+    crypto: require('node:crypto'), require: name => mocks[name] ?? require(name) });
+  return exports;
+}
+
+test('direct and intercepted galleries share the same checkout, with the selected variant and DealCity number', async () => {
+  const dom = new JSDOM('<div id="root"></div>', { url: 'https://dealcity.app' });
+  const old = [global.window, global.document, global.IS_REACT_ACT_ENVIRONMENT];
+  global.window = dom.window; global.document = dom.window.document; global.IS_REACT_ACT_ENVIRONMENT = true;
+  const root = createRoot(document.getElementById('root'));
+  try {
+    const options = load('src/lib/product-options.ts');
+    const whatsapp = load('src/lib/whatsapp-order.ts', {'./product-options': options});
+    const lang = {useLanguage: () => ({lang: 'fr'})};
+    const variants = load('src/components/commerce/PublishedVariants.tsx', {
+      '@/lib/product-options': options, '@/components/LanguageProvider': lang,
+      '@/lib/utils': {cn: (...args) => args.filter(Boolean).join(' ')},
+    });
+    const passthrough = ({children}) => React.createElement(React.Fragment, null, children);
+    const orders = load('src/components/commerce/OrderButton.tsx', {
+      '@/lib/product-options': options, '@/lib/whatsapp-order': whatsapp,
+      '@/components/LanguageProvider': lang,
+      '@/app/(main)/SessionProvider': {useSession: () => ({user: {id:'buyer'}})},
+      './Cart': {useCart: () => ({add: () => true})},
+      '@/components/ui/use-toast': {useToast: () => ({toast: () => {}})},
+      '@/components/ui/dialog': {
+        Dialog: ({open, onOpenChange, children}) => open ? React.createElement('section', {'role':'dialog'}, children, React.createElement('button', {onClick:()=>onOpenChange(false)}, 'Fermer la commande')) : null,
+        DialogContent: passthrough, DialogTitle: passthrough, DialogDescription: passthrough,
+      },
+    });
+    const post = { id: 'shoes', content: 'PRODUIT : Chaussures\nPRIX : 5000 FCFA', stock: 10,
+      user: {id:'seller', displayName:'Boutique', phoneNumber:'699123456'},
+      attachments: Array.from({length:7}, (_,i) => ({id:String(i),type:'IMAGE',url:'/photo.png'})),
+      variants: [{id:'black',combinations:{Couleur:'Noir',Taille:'43'},stock:7,price:5000},
+        {id:'blue',combinations:{Couleur:'Bleu',Taille:'42'},stock:3,price:5500}],
+    };
+    const motionTag = (tag) => ({children, initial, animate, exit, transition, layoutId, ...props}) => React.createElement(tag, props, children);
+    const gallery = load('src/components/posts/PostPhotoGallery.tsx', {
+      '@/hooks/use-post': {usePost: () => ({data:post,isLoading:false})},
+      'next/image': {__esModule:true,default:({fill, priority, unoptimized, ...props})=>React.createElement('img',props)},
+      'next/navigation': {useRouter: () => ({back: () => {}})},
+      'framer-motion': {motion:{div:motionTag('div'),button:motionTag('button')},LayoutGroup:passthrough},
+      '@/components/commerce/OrderButton': orders,
+      '@/components/commerce/PublishedVariants': variants,
+    });
+    const routes = ['photos','(.)photos'].map(route =>
+      load('src/app/(main)/posts/[postId]/'+route+'/page.tsx', {'@/components/posts/PostPhotoGallery':gallery}).default);
+    assert.equal(routes[0], routes[1]);
+    const params = Promise.resolve({postId:post.id});
+    await params;
+    await act(async () => root.render(React.createElement(routes[1], {params})));
+    assert.equal(document.querySelectorAll('img[alt="Chaussures"]').length,7);
+    const buttons = [...document.querySelectorAll('button')];
+    const blue = buttons.find(b => b.textContent.includes('Bleu'));
+    await act(async () => blue.click());
+    const orderButtons = [...document.querySelectorAll('button')].filter(b=>b.textContent.trim()==='Commander');
+    assert.equal(orderButtons.length,2); // mobile and desktop
+    for (const button of orderButtons) {
+      await act(async () => button.click());
+      const dialog = document.querySelector('[role="dialog"]');
+      assert.deepEqual([...dialog.querySelectorAll('select')].map(s=>s.value), ['Bleu','42']);
+      assert.match(dialog.textContent,/3 disponibles/);
+      await act(async () => dialog.querySelector('[aria-label="Augmenter la quantité"]').click());
+      const url = new URL(dialog.querySelector('a').href);
+      assert.equal(url.pathname,'/237687305263');
+      const message = url.searchParams.get('text');
+      assert.match(message,/Couleur : Bleu · Taille : 42/);
+      assert.match(message,/Quantité : 2/);
+      assert.doesNotMatch(message,/699123456/);
+      await act(async () => [...dialog.querySelectorAll('button')].find(b=>b.textContent==='Fermer la commande').click());
+    }
+  } finally {
+    await act(async () => root.unmount());
+    dom.window.close();
+    [global.window,global.document,global.IS_REACT_ACT_ENVIRONMENT] = old;
+  }
+});
