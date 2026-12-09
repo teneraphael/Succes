@@ -106,7 +106,7 @@ if (!post) {
         </motion.button>
 
         {/* Galerie */}
-        <div className={`flex-1 overflow-y-auto bg-zinc-950 scrollbar-hide flex flex-col items-center snap-y snap-mandatory ${variantSelection.variants.length ? "pb-44" : "pb-24"} md:pb-0`}>
+        <div className={`flex-1 overflow-y-auto bg-zinc-950 scrollbar-hide flex flex-col items-center snap-y snap-mandatory ${variantSelection.variants.length ? "pb-64" : "pb-24"} md:pb-0`}>
           <div className="w-full max-w-4xl">
             {visualAttachments.map((m: any, index: number) => (
               <motion.div
@@ -140,7 +140,7 @@ if (!post) {
         {/* Bouton Commander flottant pour Mobile uniquement */}
         <div className="fixed bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-zinc-950 via-zinc-950/90 to-transparent md:hidden z-[110] flex flex-col gap-2 justify-center">
           <PublishedVariants post={post} selection={variantSelection} className="text-white" />
-          <OrderButton post={post} selectedAttributes={selected?.combinations} className="w-full py-4" />
+          <OrderButton post={post} selectedVariantId={selected?.id} className="w-full py-4" />
         </div>
 
         {/* Panneau infos desktop */}
@@ -178,12 +178,12 @@ if (!post) {
             <h1 className="text-2xl font-black uppercase tracking-tighter text-white leading-tight">
               {productName || "Produit DealCity"}
             </h1>
-            <div className="flex items-baseline gap-2">
+            {(!variantSelection.variants.length || selected) && <div className="flex items-baseline gap-2">
               <span className="text-3xl font-black text-[#6ab344] font-mono">
                 {selected?.price != null ? selected.price.toLocaleString() : price ? parseInt(price).toLocaleString() : "—"}
               </span>
               <span className="text-sm font-bold text-[#6ab344]/70">FCFA</span>
-            </div>
+            </div>}
           </div>
 
           {/* Description */}
@@ -200,7 +200,7 @@ if (!post) {
 
           <PublishedVariants post={post} selection={variantSelection} className="text-white" />
           {/* Bouton Commander Desktop */}
-          <OrderButton post={post} selectedAttributes={selected?.combinations} className="w-full py-4" />
+          <OrderButton post={post} selectedVariantId={selected?.id} className="w-full py-4" />
 
           {/* Badge DealCity */}
           <div className="flex items-center justify-center gap-2 pt-2 border-t border-white/8">

@@ -314,7 +314,7 @@ export default function Post({
 
   const variantSelection = usePublishedVariants(post);
   const activeVariant = variantSelection.selected;
-  const selectedAttributes = activeVariant?.combinations;
+  const selectedVariantId = activeVariant?.id;
 
   useEffect(() => {
     const element = postRef.current;
@@ -366,6 +366,7 @@ export default function Post({
     };
   }, [post.id]);
 
+  const awaitingVariant = variantSelection.variants.length > 0 && !activeVariant;
   const currentStock = activeVariant?.stock ?? post.stock ?? 0;
 
   const currentPrice =
@@ -471,7 +472,9 @@ export default function Post({
           )}
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {isAvailable ? (
+            {awaitingVariant ? (
+              <span className="text-[10px] font-bold text-muted-foreground">{en ? "Choose a variant" : "Choisissez une variante"}</span>
+            ) : isAvailable ? (
               <span className="inline-flex text-[9px] font-black uppercase tracking-widest text-[#6ab344] bg-[#6ab344]/10 px-1.5 py-0.5 rounded-md border border-[#6ab344]/20">
                 {t.available} ({currentStock})
               </span>
@@ -490,7 +493,7 @@ export default function Post({
           </div>
         </div>
 
-        {currentPrice && (
+        {!awaitingVariant && currentPrice && (
           <div className="text-right whitespace-nowrap">
             <span
               className={cn(
@@ -607,7 +610,7 @@ export default function Post({
             </button>
           </div>
 
-          <OrderButton post={post} selectedAttributes={selectedAttributes} />
+          <OrderButton post={post} selectedVariantId={selectedVariantId} />
         </div>
       </div>
     </article>
