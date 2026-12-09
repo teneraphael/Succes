@@ -16,7 +16,7 @@ function load(file, mocks = {}) {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
     jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true,
   }}).outputText;
-  vm.runInNewContext(code, { exports, window: global.window, document: global.document,
+  vm.runInNewContext(code, { exports, window: global.window, document: global.document, sessionStorage: global.window?.sessionStorage,
     crypto: require('node:crypto'), require: name => mocks[name] ?? require(name) });
   return exports;
 }
@@ -37,10 +37,11 @@ test('direct and intercepted galleries share the same checkout, with the selecte
     const passthrough = ({children}) => React.createElement(React.Fragment, null, children);
     const added = [];
     const requests = [];
+    let sessionUser = null;
     const orders = load('src/components/commerce/OrderButton.tsx', {
       '@/lib/product-options': options, '@/lib/whatsapp-order': whatsapp,
       '@/components/LanguageProvider': lang,
-      '@/app/(main)/SessionProvider': {useSession: () => ({user: {id:'buyer'}})},
+      '@/app/(main)/SessionProvider': {useSession: () => ({user: sessionUser})},
       './Cart': {useCart: () => ({add: item => { added.push(item); return true; }})},
       './PublishedVariants': variants,
       './use-stock-checkout':{useStockCheckout:()=>({busy:false,error:'',clearError(){},checkout:async(reference,items,en,onSuccess)=>{requests.push({reference,items});}})},
@@ -72,8 +73,21 @@ test('direct and intercepted galleries share the same checkout, with the selecte
     await params;
     await act(async () => root.render(React.createElement(routes[1], {params})));
     assert.equal(document.querySelectorAll('img[alt="Chaussures"]').length,7);
+    const guestButtons = [...document.querySelectorAll('button')].filter(b => b.textContent.trim()==='Commander');
+    assert.equal(guestButtons.length,2);
+    for (const button of guestButtons) {
+      assert.equal(button.disabled,true);
+      assert.match(button.className,/bg-gray-400/);
+      await act(async () => button.click());
+    }
+    assert.equal(document.querySelector('[role="dialog"]'),null);
+    assert.equal(requests.length,0);
+    sessionUser = {id:'buyer'};
+    await act(async () => root.render(React.createElement(routes[1], {params})));
     const buttons = [...document.querySelectorAll('button')];
     const initialOrder = buttons.find(b => b.textContent.trim()==='Commander');
+    assert.equal(initialOrder.disabled,false);
+    assert.match(initialOrder.className,/bg-\[#6ab344\]/);
     await act(async () => initialOrder.click());
     let initialDialog = document.querySelector('[role="dialog"]');
     assert.equal(initialDialog.querySelector('a'),null);
@@ -109,5 +123,46 @@ test('direct and intercepted galleries share the same checkout, with the selecte
     await act(async () => root.unmount());
     dom.window.close();
     [global.window,global.document,global.IS_REACT_ACT_ENVIRONMENT] = old;
+  }
+});
+
+test('a logged-out visitor cannot checkout a retained cart; signing in enables checkout', async () => {
+  const dom = new JSDOM('<div id="root"></div>', {url:'https://dealcity.app'});
+  const old = [global.window,global.document,global.IS_REACT_ACT_ENVIRONMENT];
+  global.window=dom.window; global.document=dom.window.document; global.IS_REACT_ACT_ENVIRONMENT=true;
+  const root = createRoot(document.getElementById('root'));
+  try {
+    let user = null;
+    const requests = [];
+    const item = {postId:'shoes',variantId:'black',title:'Chaussures',options:'Noir',price:5000,stock:7,quantity:2,seller:'Boutique'};
+    window.sessionStorage.setItem('dealcity:cart:v1',JSON.stringify([item]));
+    const options = load('src/lib/product-options.ts');
+    const whatsapp = load('src/lib/whatsapp-order.ts', {'./product-options':options});
+    const passthrough = ({children}) => React.createElement(React.Fragment,null,children);
+    const cart = load('src/components/commerce/Cart.tsx', {
+      '@/app/(main)/SessionProvider':{useSession:()=>({user})},
+      '@/components/LanguageProvider':{useLanguage:()=>({lang:'fr'})},
+      '@/lib/whatsapp-order':whatsapp,
+      './use-stock-checkout':{useStockCheckout:()=>({busy:false,error:'',clearError(){},checkout:async(...args)=>requests.push(args)})},
+      '@/components/ui/dialog':{Dialog:({open,children})=>open?React.createElement('section',{'role':'dialog'},children):null,
+        DialogContent:passthrough,DialogTitle:passthrough,DialogDescription:passthrough}
+    });
+    const view = () => React.createElement(cart.CartProvider,null,React.createElement(cart.CartButton));
+    await act(async()=>root.render(view()));
+    await act(async()=>document.querySelector('[aria-label="Ouvrir le panier"]').click());
+    const confirm = () => [...document.querySelectorAll('button')].find(b=>b.textContent==='Commander auprès de DealCity');
+    assert.equal(confirm().disabled,true);
+    assert.match(confirm().className,/bg-gray-400/);
+    await act(async()=>confirm().click());
+    assert.equal(requests.length,0);
+    user={id:'buyer'};
+    await act(async()=>root.render(view()));
+    assert.equal(confirm().disabled,false);
+    await act(async()=>confirm().click());
+    assert.equal(requests.length,1);
+  } finally {
+    await act(async()=>root.unmount());
+    dom.window.close();
+    [global.window,global.document,global.IS_REACT_ACT_ENVIRONMENT]=old;
   }
 });

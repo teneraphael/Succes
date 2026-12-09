@@ -1,6 +1,6 @@
 import React from 'react';
-import { Alert, Image, Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { SITE_URL, type PublicPost } from '@/services/api';
+import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import type { PublicPost } from '@/services/api';
 
 function titleFromContent(content: string) {
   return content.match(/PRODUIT\s*:\s*([^\n]+)/i)?.[1]?.trim() || content.split('\n')[0]?.trim() || 'Annonce DealCity';
@@ -11,15 +11,8 @@ export default function PostCard({ post }: { post: PublicPost }) {
   const image = post.attachments?.find(media => media.type === 'IMAGE' && /^https?:\/\//.test(media.url));
   const price = post.price > 0 ? `${post.price.toLocaleString('fr-FR')} FCFA` : 'Prix à discuter';
 
-  // Use the same product checkout as the main app, including variants,
-  // quantities, and DealCity's central WhatsApp recipient.
-  const order = async () => {
-    try {
-      await Linking.openURL(`${SITE_URL}/posts/${encodeURIComponent(post.id)}`);
-    } catch {
-      Alert.alert('Commande indisponible', 'Impossible d’ouvrir le produit DealCity sur cet appareil.');
-    }
-  };
+  // This fallback is a public feed, with no verified account session.
+  // The authenticated WebView uses the website’s shared OrderButton.
 
   return <View style={styles.card}>
     <View style={styles.sellerRow}>
@@ -35,7 +28,7 @@ export default function PostCard({ post }: { post: PublicPost }) {
       <Text style={styles.price}>{price}</Text>
       {post.content && <Text numberOfLines={4} style={styles.description}>{post.content}</Text>}
       <Text style={styles.counts}>{post._count?.likes ?? 0} j’aime · {post._count?.comments ?? 0} commentaires</Text>
-      <TouchableOpacity accessibilityRole="button" style={styles.contact} onPress={() => void order()}>
+      <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: true }} disabled style={styles.contact}>
         <Text style={styles.contactText}>Commander</Text>
       </TouchableOpacity>
     </View>
@@ -57,6 +50,6 @@ const styles = StyleSheet.create({
   price: { color: '#16803c', fontSize: 18, fontWeight: '900' },
   description: { color: '#4b5563', lineHeight: 21 },
   counts: { color: '#6b7280', fontSize: 12 },
-  contact: { backgroundColor: '#16a34a', padding: 13, borderRadius: 12, alignItems: 'center', marginTop: 4 },
+  contact: { backgroundColor: '#9ca3af', padding: 13, borderRadius: 12, alignItems: 'center', marginTop: 4 },
   contactText: { color: '#fff', fontWeight: '800' },
 });
