@@ -36,12 +36,14 @@ test('direct and intercepted galleries share the same checkout, with the selecte
     });
     const passthrough = ({children}) => React.createElement(React.Fragment, null, children);
     const added = [];
+    const requests = [];
     const orders = load('src/components/commerce/OrderButton.tsx', {
       '@/lib/product-options': options, '@/lib/whatsapp-order': whatsapp,
       '@/components/LanguageProvider': lang,
       '@/app/(main)/SessionProvider': {useSession: () => ({user: {id:'buyer'}})},
       './Cart': {useCart: () => ({add: item => { added.push(item); return true; }})},
       './PublishedVariants': variants,
+      './use-stock-checkout':{useStockCheckout:()=>({busy:false,error:'',clearError(){},checkout:async(reference,items,en,onSuccess)=>{requests.push({reference,items});}})},
       '@/components/ui/use-toast': {useToast: () => ({toast: () => {}})},
       '@/components/ui/dialog': {
         Dialog: ({open, onOpenChange, children}) => open ? React.createElement('section', {'role':'dialog'}, children, React.createElement('button', {onClick:()=>onOpenChange(false)}, 'Fermer la commande')) : null,
@@ -95,18 +97,12 @@ test('direct and intercepted galleries share the same checkout, with the selecte
       assert.match(dialog.querySelector('[aria-pressed=true]').textContent,/Bleu.*42.*5\s500 FCFA.*Stock : 3/);
       assert.match(dialog.textContent,/3 disponibles/);
       await act(async () => dialog.querySelector('[aria-label="Augmenter la quantité"]').click());
-      const url = new URL(dialog.querySelector('a').href);
-      assert.equal(url.pathname,'/237687305263');
-      const message = url.searchParams.get('text');
-      assert.match(message,/Couleur : Bleu · Taille : 42/);
-      assert.match(message,/Quantité : 2/);
-      assert.match(message,/ID variante : blue/);
-      assert.match(message,/Stock lors de la sélection : 3/);
-      assert.match(message,/Prix unitaire : 5\s500 FCFA/);
+      assert.equal(dialog.querySelector('a'),null); // no unreserved deep link
+      await act(async () => [...dialog.querySelectorAll('button')].find(b=>b.textContent==='Commander maintenant').click());
+      assert.equal(JSON.stringify(requests.at(-1).items),JSON.stringify([{postId:'shoes',variantId:'blue',quantity:2,price:5500}]));
       await act(async () => dialog.querySelector('[aria-label="Augmenter la quantité"]').click());
       assert.equal(dialog.querySelector('[aria-label="Augmenter la quantité"]').disabled,true);
       assert.equal(dialog.querySelector('[aria-label="Quantité"]').value,'3');
-      assert.doesNotMatch(message,/699123456/);
       await act(async () => [...dialog.querySelectorAll('button')].find(b=>b.textContent==='Fermer la commande').click());
     }
   } finally {

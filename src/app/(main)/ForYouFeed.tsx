@@ -70,11 +70,11 @@ export default function ForYouFeed({
 
     retry: 1,
 
-    staleTime: 1000 * 60 * 5,
+    staleTime: 15000,
     gcTime: 1000 * 60 * 10,
 
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
+    refetchOnMount: true,
+    refetchOnWindowFocus: true,
   });
 
   const posts =

@@ -16,6 +16,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { createOrderReference, whatsappOrderUrl } from "@/lib/whatsapp-order";
+import { useStockCheckout } from "./use-stock-checkout";
 
 export type CartItem = {
   postId: string;
@@ -44,6 +45,7 @@ export function useCart() {
 }
 
 export function CartProvider({ children }: { children: ReactNode }) {
+  const checkout = useStockCheckout();
   const [items, setItems] = useState<CartItem[]>([]);
   const [ready, setReady] = useState(false);
   const [open, setOpen] = useState(false);
@@ -99,6 +101,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     return true;
   }
   function openCart() {
+    checkout.clearError();
     setReference(createOrderReference());
     setOpen(true);
   }
@@ -112,11 +115,18 @@ export function CartProvider({ children }: { children: ReactNode }) {
     );
   }
   const url = whatsappOrderUrl(items, reference, en);
+  function confirmCart() {
+    if (!url || checkout.busy) return;
+    void checkout.checkout(reference,items.map(({postId,variantId,quantity,price})=>({postId,variantId,quantity,price})),en,()=>{
+      setItems([]);
+      setOpen(false);
+    });
+  }
 
   return (
     <Context.Provider value={{ items, add, open: openCart }}>
       {children}
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={value=>{if (!checkout.busy) setOpen(value)}}>
         <DialogContent
           overlayClassName="z-[120]"
           className="z-[130] max-h-[90dvh] w-[calc(100%-1rem)] overflow-y-auto rounded-2xl p-4 sm:p-6"
@@ -149,6 +159,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
                       </div>
                       <button
                         type="button"
+                        disabled={checkout.busy}
                         aria-label={en ? "Remove item" : "Retirer l’article"}
                         onClick={() =>
                           setItems((prev) =>
@@ -164,7 +175,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
                       <div className="flex items-center gap-3 rounded-lg border">
                         <button
                           type="button"
-                          disabled={item.quantity <= 1}
+                          disabled={checkout.busy || item.quantity <= 1}
                           aria-label="−"
                           onClick={() => quantity(item, item.quantity - 1)}
                           className="p-2 disabled:opacity-40"
@@ -176,7 +187,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
                         </span>
                         <button
                           type="button"
-                          disabled={item.quantity >= item.stock}
+                          disabled={checkout.busy || item.quantity >= item.stock}
                           aria-label="+"
                           onClick={() => quantity(item, item.quantity + 1)}
                           className="p-2 disabled:opacity-40"
@@ -204,15 +215,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
                   ? "Send your entire cart to DealCity in one WhatsApp message. DealCity will help arrange payment and delivery."
                   : "Envoyez tout votre panier à DealCity dans un seul message WhatsApp. DealCity vous accompagne pour le paiement et la livraison."}
               </p>
+              {checkout.error && <p role="alert" className="text-sm text-red-600">{checkout.error}</p>}
               {url && (
-                <a
-                  href={url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="block rounded-xl bg-[#6ab344] p-3 text-center font-bold text-white"
-                >
-                  {en ? "Order with DealCity" : "Commander auprès de DealCity"}
-                </a>
+                <button type="button" onClick={confirmCart} disabled={checkout.busy}
+                  className="block w-full rounded-xl bg-[#6ab344] p-3 text-center font-bold text-white disabled:opacity-50">
+                  {checkout.busy ? (en ? "Recording order…" : "Enregistrement…") : en ? "Order with DealCity" : "Commander auprès de DealCity"}
+                </button>
               )}
             </div>
           )}

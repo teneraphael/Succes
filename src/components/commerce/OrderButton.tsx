@@ -24,6 +24,7 @@ import {
   whatsappOrderUrl,
 } from "@/lib/whatsapp-order";
 import PublishedVariants from "./PublishedVariants";
+import { useStockCheckout } from "./use-stock-checkout";
 import { useCart } from "./Cart";
 import { useToast } from "@/components/ui/use-toast";
 
@@ -59,6 +60,7 @@ export default function OrderButton({
   const { user } = useSession();
   const en = lang === "en";
   const cart = useCart();
+  const checkout = useStockCheckout();
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [variantId, setVariantId] = useState<string | null>(null);
@@ -80,6 +82,7 @@ export default function OrderButton({
     setVariantId(match?.id ?? null);
     setQuantity(1);
     setError("");
+    checkout.clearError();
     setReference(createOrderReference());
     setOpen(true);
   }
@@ -104,14 +107,15 @@ export default function OrderButton({
     }
   }
 
-  function track() {
-    void fetch("/api/posts/track", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: post.id, type: "CHAT", itemType: "POST" }),
-      keepalive: true,
-    }).catch(() => {});
-    setOpen(false);
+  function confirmOrder() {
+    if (!url || checkout.busy || !user) {
+      if (!user) setError(en ? "Please sign in to order." : "Connectez-vous pour passer commande.");
+      return;
+    }
+    void checkout.checkout(reference,[{postId:post.id,variantId:variant?.id??null,quantity,price}],en,()=>{
+      void fetch("/api/posts/track",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:post.id,type:"CHAT",itemType:"POST"}),keepalive:true}).catch(()=>{});
+      setOpen(false);
+    });
   }
 
   function add() {
@@ -175,7 +179,7 @@ export default function OrderButton({
               : "Commander"}
         </span>
       </button>
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={value=>{if (!checkout.busy) setOpen(value)}}>
         <DialogContent
           overlayClassName="z-[120]"
           className="z-[130] max-h-[90dvh] w-[calc(100%-1rem)] overflow-y-auto rounded-2xl p-4 sm:p-6"
@@ -187,7 +191,7 @@ export default function OrderButton({
               : "Choisissez les options et la quantité."}
           </DialogDescription>
           {hasVariants && (
-            <PublishedVariants post={post} selection={{ variants, selected: variant ?? null, select: selectVariant }} />
+            <PublishedVariants post={post} selection={{ variants, selected: variant ?? null, select: id=>{if (!checkout.busy) selectVariant(id)} }} />
           )}
           {hasVariants && !variant && (
             <p className="text-sm font-medium text-muted-foreground">
@@ -207,7 +211,7 @@ export default function OrderButton({
               <button
                 type="button"
                 aria-label={en ? "Decrease quantity" : "Diminuer la quantité"}
-                disabled={!stock || quantity <= 1}
+                disabled={checkout.busy || !stock || quantity <= 1}
                 onClick={() => setQuantity((q) => q - 1)}
                 className="p-3 disabled:opacity-40"
               >
@@ -218,7 +222,7 @@ export default function OrderButton({
                 type="number"
                 min="1"
                 max={Math.max(1, stock)}
-                disabled={!stock}
+                disabled={checkout.busy || !stock}
                 value={quantity}
                 onChange={(e) =>
                   setQuantity(
@@ -233,7 +237,7 @@ export default function OrderButton({
               <button
                 type="button"
                 aria-label={en ? "Increase quantity" : "Augmenter la quantité"}
-                disabled={!stock || quantity >= stock}
+                disabled={checkout.busy || !stock || quantity >= stock}
                 onClick={() => setQuantity((q) => q + 1)}
                 className="p-3 disabled:opacity-40"
               >
@@ -247,13 +251,13 @@ export default function OrderButton({
               {hasVariants && !variant ? "—" : `${(price * quantity).toLocaleString("fr-FR")} FCFA`}
             </span>
           </div>
-          {error && (
+          {(error || checkout.error) && (
             <p role="alert" className="text-sm text-red-600">
-              {error}
+              {error || checkout.error}
             </p>
           )}
           <button
-            disabled={!url}
+            disabled={!url || checkout.busy}
             type="button"
             onClick={add}
             className="rounded-xl border p-3 font-bold disabled:opacity-50"
@@ -265,25 +269,10 @@ export default function OrderButton({
               ? "WhatsApp opens with your order ready to send. DealCity will help arrange payment and delivery."
               : "Votre commande sera préparée dans WhatsApp. DealCity vous accompagne pour le paiement et la livraison."}
           </p>
-          {url ? (
-            <a
-              href={url}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={track}
-              className="rounded-xl bg-[#6ab344] p-3 text-center font-bold text-white"
-            >
-              {en ? "Order now" : "Commander maintenant"}
-            </a>
-          ) : (
-            <button
-              disabled
-              type="button"
-              className="rounded-xl bg-[#6ab344] p-3 font-bold text-white opacity-50"
-            >
-              {en ? "Order now" : "Commander maintenant"}
-            </button>
-          )}
+          <button type="button" disabled={!url || checkout.busy} onClick={confirmOrder}
+            className="rounded-xl bg-[#6ab344] p-3 text-center font-bold text-white disabled:opacity-50">
+            {checkout.busy ? (en ? "Recording order…" : "Enregistrement…") : en ? "Order now" : "Commander maintenant"}
+          </button>
         </DialogContent>
       </Dialog>
     </>

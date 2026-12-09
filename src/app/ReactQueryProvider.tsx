@@ -11,8 +11,8 @@ export default function ReactQueryProvider({
 }) {
   // On utilise un useState pour garantir que le QueryClient n'est créé qu'une fois côté client
   const [queryClient] = useState(
-    () =>
-      new QueryClient({
+    () => {
+      const client = new QueryClient({
         defaultOptions: {
           queries: {
             // ✅ On réduit le gcTime pour éviter de garder des données corrompues trop longtemps
@@ -22,7 +22,11 @@ export default function ReactQueryProvider({
             refetchOnWindowFocus: false, // Très important sur mobile pour éviter les lags
           },
         },
-      })
+      });
+      // Refresh active product feeds so other shoppers see the changed stock.
+      client.setQueryDefaults(["post-feed"], {staleTime:15000,refetchInterval:30000,refetchOnWindowFocus:true,refetchOnReconnect:true});
+      return client;
+    }
   );
 
   /**
