@@ -13,6 +13,9 @@ import { useSession } from "@/app/(main)/SessionProvider";
 import {
   optionsLabel,
   productPrice,
+  publishedVariants,
+  publishedVariantPrice,
+  purchasablePublishedVariant,
   productTitle,
 } from "@/lib/product-options";
 import {
@@ -20,6 +23,7 @@ import {
   createOrderReference,
   whatsappOrderUrl,
 } from "@/lib/whatsapp-order";
+import PublishedVariants from "./PublishedVariants";
 import { useCart } from "./Cart";
 import { useToast } from "@/components/ui/use-toast";
 
@@ -44,11 +48,11 @@ type Product = {
 };
 export default function OrderButton({
   post,
-  selectedAttributes,
+  selectedVariantId,
   className,
 }: {
   post: Product;
-  selectedAttributes?: Record<string, string>;
+  selectedVariantId?: string;
   className?: string;
 }) {
   const { lang } = useLanguage();
@@ -62,51 +66,18 @@ export default function OrderButton({
   const [error, setError] = useState("");
   const [reference, setReference] = useState("");
   const basePrice = Number(productPrice(post)) || 0;
-  const combinations = (value: unknown): Record<string, string> =>
-    value && typeof value === "object" && !Array.isArray(value)
-      ? Object.fromEntries(
-          Object.entries(value).filter(
-            (entry): entry is [string, string] => typeof entry[1] === "string",
-          ),
-        )
-      : {};
-  const variants = (post.variants ?? []).map((v) => ({
-    ...v,
-    combinations: combinations(v.combinations),
-  }));
-  const variant = variants.find((v) => v.id === variantId);
-  const purchasable = (v: NonNullable<Product["variants"]>[number]) =>
-    Number(v.stock) > 0 &&
-    (Number(v.price) || basePrice) > 0 &&
-    Object.keys(combinations(v.combinations)).length > 0;
-  const attributeNames = [
-    ...new Set(
-      variants.flatMap((v) =>
-        Object.keys(v.combinations as Record<string, string>),
-      ),
-    ),
-  ];
-  const chosen = (variant?.combinations ?? {}) as Record<string, string>;
-  const stock = variants.length
-    ? Number(variant?.stock ?? 0)
-    : Number(post.stock ?? 0);
-  const price = Number(variant?.price) || basePrice;
-  const available =
-    !post.variantsUnavailable &&
-    (variants.length
-      ? variants.some(purchasable)
-      : Number(post.stock ?? 0) > 0 && price > 0);
+  const variants = publishedVariants(post.variants);
+  const hasVariants = Boolean(post.variants?.length);
+  const purchasable = (v: (typeof variants)[number]) => purchasablePublishedVariant(v, post);
+  const variant = variants.find((v) => v.id === variantId && purchasable(v));
+  const stock = hasVariants ? (variant?.stock ?? 0) : Number(post.stock ?? 0);
+  const price = hasVariants ? (variant ? publishedVariantPrice(variant, post) : 0) : basePrice;
+  const available = !post.variantsUnavailable &&
+    (hasVariants ? variants.some(purchasable) : Number(post.stock ?? 0) > 0 && price > 0);
+
   function show() {
-    const match = variants.find(
-      (v) =>
-        purchasable(v) &&
-        selectedAttributes &&
-        Object.entries(selectedAttributes).length &&
-        Object.entries(selectedAttributes).every(
-          ([k, val]) => (v.combinations as Record<string, string>)[k] === val,
-        ),
-    );
-    setVariantId((match ?? variants.find(purchasable))?.id ?? null);
+    const match = variants.find(v => v.id === selectedVariantId && purchasable(v));
+    setVariantId(match?.id ?? null);
     setQuantity(1);
     setError("");
     setReference(createOrderReference());
@@ -117,28 +88,17 @@ export default function OrderButton({
     post,
     quantity,
     price,
-    variant ? optionsLabel(chosen) : "",
+    variant ? optionsLabel(variant.combinations) : "",
+    variant ? { variantId: variant.id, stock: variant.stock } : undefined,
   );
   const url =
     stock >= quantity && !isOwner && !post.variantsUnavailable
       ? whatsappOrderUrl([line], reference, en)
       : null;
 
-  function selectAttribute(index: number, value: string) {
-    const match = variants.find(
-      (v) =>
-        purchasable(v) &&
-        attributeNames
-          .slice(0, index)
-          .every(
-            (name) =>
-              (v.combinations as Record<string, string>)[name] === chosen[name],
-          ) &&
-        (v.combinations as Record<string, string>)[attributeNames[index]] ===
-          value,
-    );
-    if (match) {
-      setVariantId(match.id);
+  function selectVariant(id: string) {
+    if (variants.some(v => v.id === id && purchasable(v))) {
+      setVariantId(id);
       setQuantity(1);
       setError("");
     }
@@ -226,46 +186,12 @@ export default function OrderButton({
               ? "Choose your options and quantity."
               : "Choisissez les options et la quantité."}
           </DialogDescription>
-          {attributeNames.map((name, index) => {
-            const values = [
-              ...new Set(
-                variants
-                  .filter(
-                    (v) =>
-                      purchasable(v) &&
-                      attributeNames
-                        .slice(0, index)
-                        .every(
-                          (n) =>
-                            (v.combinations as Record<string, string>)[n] ===
-                            chosen[n],
-                        ),
-                  )
-                  .map((v) => (v.combinations as Record<string, string>)[name])
-                  .filter(Boolean),
-              ),
-            ];
-            return (
-              <label key={name} className="space-y-1 text-sm font-medium">
-                <span>{name}</span>
-                <select
-                  value={chosen[name] ?? ""}
-                  onChange={(e) => selectAttribute(index, e.target.value)}
-                  className="w-full rounded-xl border bg-background p-3 text-sm"
-                >
-                  {values.map((value) => (
-                    <option key={value} value={value}>
-                      {value}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            );
-          })}
-          {variant && (
-            <p className="text-sm text-muted-foreground">
-              {optionsLabel(chosen)} · {price.toLocaleString("fr-FR")} FCFA /{" "}
-              {en ? "unit" : "unité"}
+          {hasVariants && (
+            <PublishedVariants post={post} selection={{ variants, selected: variant ?? null, select: selectVariant }} />
+          )}
+          {hasVariants && !variant && (
+            <p className="text-sm font-medium text-muted-foreground">
+              {en ? "Select an exact variant to continue." : "Sélectionnez une variante précise pour continuer."}
             </p>
           )}
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -274,14 +200,14 @@ export default function OrderButton({
                 {en ? "Quantity" : "Quantité"}
               </p>
               <p className="text-xs text-muted-foreground">
-                {stock} {en ? "available" : "disponibles"}
+                {hasVariants && !variant ? (en ? "Select a variant" : "Choisissez une variante") : `${stock} ${en ? "available" : "disponibles"}`}
               </p>
             </div>
             <div className="flex items-center rounded-xl border">
               <button
                 type="button"
                 aria-label={en ? "Decrease quantity" : "Diminuer la quantité"}
-                disabled={quantity <= 1}
+                disabled={!stock || quantity <= 1}
                 onClick={() => setQuantity((q) => q - 1)}
                 className="p-3 disabled:opacity-40"
               >
@@ -292,6 +218,7 @@ export default function OrderButton({
                 type="number"
                 min="1"
                 max={Math.max(1, stock)}
+                disabled={!stock}
                 value={quantity}
                 onChange={(e) =>
                   setQuantity(
@@ -306,7 +233,7 @@ export default function OrderButton({
               <button
                 type="button"
                 aria-label={en ? "Increase quantity" : "Augmenter la quantité"}
-                disabled={quantity >= stock}
+                disabled={!stock || quantity >= stock}
                 onClick={() => setQuantity((q) => q + 1)}
                 className="p-3 disabled:opacity-40"
               >
@@ -317,7 +244,7 @@ export default function OrderButton({
           <div className="flex justify-between font-bold">
             <span>Total</span>
             <span className="text-[#6ab344]">
-              {(price * quantity).toLocaleString("fr-FR")} FCFA
+              {hasVariants && !variant ? "—" : `${(price * quantity).toLocaleString("fr-FR")} FCFA`}
             </span>
           </div>
           {error && (

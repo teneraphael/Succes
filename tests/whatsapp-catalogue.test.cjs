@@ -74,3 +74,15 @@ test('variant filter matches an in-stock combination and facets group actual pub
   const facets = filters.groupVariantFacets([{ name: 'Taille', values: ['42', '43'] }, { name: 'Couleur', values: ['Bleu'] }, { name: 'Taille', values: ['43', '44'] }]);
   assert.equal(JSON.stringify(facets), JSON.stringify([{ name: 'Couleur', values: ['Bleu'] }, { name: 'Taille', values: ['42', '43', '44'] }]));
 });
+
+test('keeps two variants of the same product distinct in the WhatsApp cart', () => {
+  const post = {id:'shoes', content:'PRODUIT : Chaussures',user:{id:'shop',displayName:'Boutique'}};
+  const black = wa.orderLine(post,2,5000,'Couleur : Noir · Pointure : 42',{variantId:'black-42',stock:10});
+  const white = wa.orderLine(post,1,6500,'Couleur : Blanc · Pointure : 43',{variantId:'white-43',stock:4});
+  const url = new URL(wa.whatsappOrderUrl([black,white],wa.createOrderReference()));
+  assert.equal(url.pathname,'/237687305263');
+  const msg = url.searchParams.get('text');
+  assert.match(msg,/Noir · Pointure : 42\nID variante : black-42\nStock lors de la sélection : 10\nQuantité : 2\nPrix unitaire : 5\s000 FCFA/);
+  assert.match(msg,/Blanc · Pointure : 43\nID variante : white-43\nStock lors de la sélection : 4\nQuantité : 1\nPrix unitaire : 6\s500 FCFA/);
+  assert.match(msg,/Total : 16\s500 FCFA/);
+});

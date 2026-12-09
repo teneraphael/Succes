@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { Check, Circle } from "lucide-react";
 import { useLanguage } from "@/components/LanguageProvider";
 import { cn } from "@/lib/utils";
 import {
-  optionsLabel,
-  productPrice,
+  publishedVariantPrice,
+  purchasablePublishedVariant,
   publishedVariants,
   selectedPublishedVariant,
   type PublishedVariant,
@@ -27,12 +28,13 @@ export function usePublishedVariants(post?: VariantPost | null) {
   const variants = post?.variantsUnavailable
     ? []
     : publishedVariants(post?.variants);
-  const selected = selectedPublishedVariant(
+  const candidate = selectedPublishedVariant(
     variants,
     selection?.postId === post?.id ? selection?.variantId : null,
   );
+  const selected = candidate && post && purchasablePublishedVariant(candidate, post) ? candidate : null;
   function select(variantId: string) {
-    if (post && variants.some((v) => v.id === variantId && v.stock > 0)) {
+    if (post && variants.some((v) => v.id === variantId && purchasablePublishedVariant(v, post))) {
       setSelection({ postId: post.id, variantId });
     }
   }
@@ -61,7 +63,7 @@ export default function PublishedVariants({
   }
   if (!selection.variants.length) return null;
 
-  const label = en ? "Variants and stock" : "Variantes et stocks";
+  const label = en ? "Choose one variant" : "Sélectionnez une variante";
   return (
     <section
       aria-label={label}
@@ -82,47 +84,48 @@ export default function PublishedVariants({
         role="group"
         aria-label={label}
       >
-        {selection.variants.map((variant) => {
+        {selection.variants.map((variant, index) => {
           const active = selection.selected?.id === variant.id;
           const stock = variant.stock;
-          const price = variant.price ?? productPrice(post);
+          const price = publishedVariantPrice(variant, post);
+          const available = purchasablePublishedVariant(variant, post);
           return (
             <button
               key={variant.id}
               type="button"
               aria-pressed={active}
-              disabled={stock === 0}
+              disabled={!available}
               onClick={() => selection.select(variant.id)}
               className={cn(
-                "flex max-w-[260px] shrink-0 flex-col gap-1 rounded-xl border bg-background px-2.5 py-1.5 text-left text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#4a90e2]",
+                "flex w-[156px] sm:w-[178px] shrink-0 flex-col gap-1.5 rounded-xl border-2 bg-background p-2.5 text-left text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#4a90e2]",
                 active
-                  ? "border-[#4a90e2] ring-1 ring-inset ring-[#4a90e2]"
+                  ? "border-[#4a90e2] bg-[#4a90e2]/10 ring-1 ring-inset ring-[#4a90e2]"
                   : "border-border",
-                stock === 0 && "cursor-not-allowed opacity-75",
+                !available && "cursor-not-allowed opacity-70",
               )}
             >
-              <span className="break-words text-[11px] font-bold leading-tight">
-                {optionsLabel(variant.combinations)}
+              <span className="flex items-center justify-between gap-1 text-[10px] font-semibold">
+                <span>{en ? "Variant" : "Variante"} {index + 1}</span>
+                {active ? <Check className="size-4 text-[#4a90e2]" /> : <Circle className="size-4 text-muted-foreground" />}
               </span>
-              <span className="flex flex-wrap items-center gap-2 text-[10px] font-semibold tabular-nums">
-                <span
-                  className={
-                    stock > 0
-                      ? "text-green-700 dark:text-green-400"
-                      : "text-red-600 dark:text-red-400"
-                  }
-                >
-                  {stock > 0
-                    ? `Stock : ${stock}`
-                    : en
-                      ? "Out of stock (0)"
-                      : "Rupture (0)"}
-                </span>
-                {price > 0 && (
-                  <span className="text-muted-foreground">
-                    {price.toLocaleString(en ? "en-GB" : "fr-FR")} FCFA
+              <span className="flex flex-col gap-0.5">
+                {Object.entries(variant.combinations).map(([name, value]) => (
+                  <span key={name} className="break-words text-xs leading-tight">
+                    <span className="text-muted-foreground">{name} : </span>
+                    <strong>{value}</strong>
                   </span>
-                )}
+                ))}
+              </span>
+              <span className="mt-auto border-t border-border pt-1.5">
+                <span className="block text-sm font-extrabold tabular-nums">
+                  {price > 0 ? `${price.toLocaleString(en ? "en-GB" : "fr-FR")} FCFA` : (en ? "Price unavailable" : "Prix indisponible")}
+                </span>
+                <span className={cn("block text-xs font-semibold tabular-nums", stock > 0 ? "text-green-700 dark:text-green-400" : "text-red-600 dark:text-red-400")}>
+                  {stock > 0 ? `Stock : ${stock}` : en ? "Out of stock (0)" : "Rupture (0)"}
+                </span>
+              </span>
+              <span className={cn("rounded-md px-1.5 py-1 text-center text-[10px] font-bold", active ? "bg-[#4a90e2] text-white" : "bg-muted text-foreground")}>
+                {!available ? (en ? "Unavailable" : "Indisponible") : active ? (en ? "Selected" : "Sélectionnée") : (en ? "Select" : "Sélectionner")}
               </span>
             </button>
           );

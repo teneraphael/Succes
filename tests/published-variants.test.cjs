@@ -23,15 +23,15 @@ const post = {
   ],
 };
 
-test('keeps real per-combination stock, including zero, and defaults to an available variant', () => {
+test('keeps real per-combination stock, including zero, and requires an explicit available variant', () => {
   const list = options.publishedVariants(post.variants);
   assert.equal(list.length, 3);
   assert.equal(list[0].stock, 0);
   assert.equal(list[1].stock, 7);
   assert.equal(list[2].stock, 3);
-  assert.equal(options.selectedPublishedVariant(list).id, 'black-43');
+  assert.equal(options.selectedPublishedVariant(list), null);
   assert.equal(options.selectedPublishedVariant(list, 'blue-42').id, 'blue-42');
-  assert.equal(options.selectedPublishedVariant(list, 'black-42').id, 'black-43');
+  assert.equal(options.selectedPublishedVariant(list, 'black-42'), null);
   assert.equal(options.publishedVariants([{id:'bad', combinations:[], stock:5, price:1}]).length, 0);
   assert.equal(options.selectedPublishedVariant([]), null);
 });
@@ -67,8 +67,10 @@ test('published post renders a horizontal strip with exact stock and selectable 
     assert.match(buttons[0].textContent,/Noir.*42.*Rupture \(0\)/);
     assert.ok(buttons[0].disabled);
     assert.match(buttons[1].textContent,/Noir.*43.*Stock : 7/);
-    assert.match(buttons[2].textContent,/Bleu.*42.*Stock : 3/);
-    assert.equal(buttons[1].getAttribute('aria-pressed'),'true');
+    assert.match(buttons[2].textContent,/Bleu.*42.*5\s500 FCFA.*Stock : 3/);
+    assert.match(buttons[1].textContent,/6\s000 FCFA.*Stock : 7/);
+    assert.equal(document.querySelector('output').textContent,'');
+    assert.equal(buttons[1].getAttribute('aria-pressed'),'false');
     await act(async()=>buttons[2].click());
     assert.equal(buttons[2].getAttribute('aria-pressed'),'true');
     assert.equal(document.querySelector('output').textContent,'blue-42');

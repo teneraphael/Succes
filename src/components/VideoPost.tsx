@@ -446,7 +446,7 @@ export default function VideoPost({
               )}
             </div>
 
-            {currentPrice && (
+            {currentPrice && (!variantSelection.variants.length || selected) && (
               <div className="text-right whitespace-nowrap shrink-0">
                 <span className="text-lg sm:text-xl font-black tracking-tighter px-3.5 py-1 rounded-xl block shadow-xl transform -rotate-1 border border-white/40 text-white bg-[#6ab344]/95 backdrop-blur-md">
                   {currentPrice}{" "}
@@ -619,7 +619,7 @@ export default function VideoPost({
               <Maximize className="size-4" />
             </button>
 
-            {post && <OrderButton post={post} selectedAttributes={selected?.combinations} />}
+            {post && <OrderButton post={post} selectedVariantId={selected?.id} />}
           </div>
         </div>
       </div>

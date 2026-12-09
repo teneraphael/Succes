@@ -51,6 +51,8 @@ export type WhatsAppOrderLine = {
   seller: string;
   sellerId?: string;
   options: string;
+  variantId?: string | null;
+  stock?: number;
   quantity: number;
   price: number;
 };
@@ -80,6 +82,8 @@ export function whatsappOrderUrl(
       ? [`${en ? "Seller ID" : "ID vendeur"} : ${l.sellerId}`]
       : []),
     ...(l.options ? [l.options] : []),
+    ...(l.variantId ? [`${en ? "Variant ID" : "ID variante"} : ${l.variantId}`] : []),
+    ...(l.variantId && Number.isSafeInteger(l.stock) ? [`${en ? "Stock at selection" : "Stock lors de la sélection"} : ${l.stock}`] : []),
     `${en ? "Quantity" : "Quantité"} : ${l.quantity}`,
     `${en ? "Unit price" : "Prix unitaire"} : ${money(l.price)}`,
     `${en ? "Subtotal" : "Sous-total"} : ${money(l.price * l.quantity)}`,
@@ -107,6 +111,7 @@ export function orderLine(
   quantity: number,
   price: number,
   options: string,
+  variant?: { variantId: string; stock: number },
 ): WhatsAppOrderLine {
   return {
     postId: post.id,
@@ -116,5 +121,6 @@ export function orderLine(
     quantity,
     price,
     options,
+    ...variant,
   };
 }

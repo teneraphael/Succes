@@ -35,11 +35,13 @@ test('direct and intercepted galleries share the same checkout, with the selecte
       '@/lib/utils': {cn: (...args) => args.filter(Boolean).join(' ')},
     });
     const passthrough = ({children}) => React.createElement(React.Fragment, null, children);
+    const added = [];
     const orders = load('src/components/commerce/OrderButton.tsx', {
       '@/lib/product-options': options, '@/lib/whatsapp-order': whatsapp,
       '@/components/LanguageProvider': lang,
       '@/app/(main)/SessionProvider': {useSession: () => ({user: {id:'buyer'}})},
-      './Cart': {useCart: () => ({add: () => true})},
+      './Cart': {useCart: () => ({add: item => { added.push(item); return true; }})},
+      './PublishedVariants': variants,
       '@/components/ui/use-toast': {useToast: () => ({toast: () => {}})},
       '@/components/ui/dialog': {
         Dialog: ({open, onOpenChange, children}) => open ? React.createElement('section', {'role':'dialog'}, children, React.createElement('button', {onClick:()=>onOpenChange(false)}, 'Fermer la commande')) : null,
@@ -69,6 +71,19 @@ test('direct and intercepted galleries share the same checkout, with the selecte
     await act(async () => root.render(React.createElement(routes[1], {params})));
     assert.equal(document.querySelectorAll('img[alt="Chaussures"]').length,7);
     const buttons = [...document.querySelectorAll('button')];
+    const initialOrder = buttons.find(b => b.textContent.trim()==='Commander');
+    await act(async () => initialOrder.click());
+    let initialDialog = document.querySelector('[role="dialog"]');
+    assert.equal(initialDialog.querySelector('a'),null);
+    assert.equal(initialDialog.querySelector('[aria-label="Quantité"]').disabled,true);
+    const blackCard = [...initialDialog.querySelectorAll('[aria-pressed]')].find(b => b.textContent.includes('Noir'));
+    await act(async()=>blackCard.click());
+    assert.equal(blackCard.getAttribute('aria-pressed'),'true');
+    assert.match(initialDialog.textContent,/7 disponibles/);
+    await act(async()=>[...initialDialog.querySelectorAll('button')].find(b=>b.textContent==='Ajouter au panier').click());
+    assert.equal(added[0].variantId,'black');
+    assert.equal(added[0].price,5000);
+    assert.equal(added[0].stock,7);
     const blue = buttons.find(b => b.textContent.includes('Bleu'));
     await act(async () => blue.click());
     const orderButtons = [...document.querySelectorAll('button')].filter(b=>b.textContent.trim()==='Commander');
@@ -76,7 +91,8 @@ test('direct and intercepted galleries share the same checkout, with the selecte
     for (const button of orderButtons) {
       await act(async () => button.click());
       const dialog = document.querySelector('[role="dialog"]');
-      assert.deepEqual([...dialog.querySelectorAll('select')].map(s=>s.value), ['Bleu','42']);
+      assert.equal(dialog.querySelectorAll('select').length,0);
+      assert.match(dialog.querySelector('[aria-pressed=true]').textContent,/Bleu.*42.*5\s500 FCFA.*Stock : 3/);
       assert.match(dialog.textContent,/3 disponibles/);
       await act(async () => dialog.querySelector('[aria-label="Augmenter la quantité"]').click());
       const url = new URL(dialog.querySelector('a').href);
@@ -84,6 +100,12 @@ test('direct and intercepted galleries share the same checkout, with the selecte
       const message = url.searchParams.get('text');
       assert.match(message,/Couleur : Bleu · Taille : 42/);
       assert.match(message,/Quantité : 2/);
+      assert.match(message,/ID variante : blue/);
+      assert.match(message,/Stock lors de la sélection : 3/);
+      assert.match(message,/Prix unitaire : 5\s500 FCFA/);
+      await act(async () => dialog.querySelector('[aria-label="Augmenter la quantité"]').click());
+      assert.equal(dialog.querySelector('[aria-label="Augmenter la quantité"]').disabled,true);
+      assert.equal(dialog.querySelector('[aria-label="Quantité"]').value,'3');
       assert.doesNotMatch(message,/699123456/);
       await act(async () => [...dialog.querySelectorAll('button')].find(b=>b.textContent==='Fermer la commande').click());
     }

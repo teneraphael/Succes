@@ -49,6 +49,14 @@ export function publishedVariants(variants: PublishedVariant[] | null | undefine
 }
 
 export function selectedPublishedVariant(variants: ReturnType<typeof publishedVariants>, selectedId?: string | null) {
-  return variants.find(v => v.id === selectedId && v.stock > 0) ??
-    variants.find(v => v.stock > 0) ?? variants[0] ?? null;
+  return variants.find(v => v.id === selectedId && v.stock > 0) ?? null;
+}
+
+export function publishedVariantPrice(variant: PublishedVariant, post: { price?: number | null; content: string }) {
+  return variant.price ?? productPrice(post);
+}
+
+export function purchasablePublishedVariant(variant: PublishedVariant, post: { price?: number | null; content: string }) {
+  const price = publishedVariantPrice(variant, post);
+  return variant.stock > 0 && Number.isSafeInteger(price) && price > 0;
 }
