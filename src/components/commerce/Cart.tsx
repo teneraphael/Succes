@@ -15,7 +15,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { whatsappOrderUrl } from "@/lib/whatsapp-order";
+import { createOrderReference, whatsappOrderUrl } from "@/lib/whatsapp-order";
 
 export type CartItem = {
   postId: string;
@@ -27,7 +27,6 @@ export type CartItem = {
   quantity: number;
   seller: string;
   sellerId?: string;
-  phone?: string;
 };
 const key = (item: CartItem) => JSON.stringify([item.postId, item.variantId]);
 const money = (amount: number) => amount.toLocaleString("fr-FR") + " FCFA";
@@ -48,6 +47,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [ready, setReady] = useState(false);
   const [open, setOpen] = useState(false);
+  const [reference, setReference] = useState("");
   const { lang } = useLanguage();
   const en = lang === "en";
 
@@ -99,6 +99,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     return true;
   }
   function openCart() {
+    setReference(createOrderReference());
     setOpen(true);
   }
   function quantity(item: CartItem, amount: number) {
@@ -110,14 +111,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       ),
     );
   }
-  const groups = new Map<string, CartItem[]>();
-  for (const item of items) {
-    const group = JSON.stringify([
-      item.sellerId ?? item.seller,
-      item.phone ?? "",
-    ]);
-    groups.set(group, [...(groups.get(group) ?? []), item]);
-  }
+  const url = whatsappOrderUrl(items, reference, en);
 
   return (
     <Context.Provider value={{ items, add, open: openCart }}>
@@ -207,45 +201,19 @@ export function CartProvider({ children }: { children: ReactNode }) {
               </div>
               <p className="rounded-lg bg-muted p-3 text-xs">
                 {en
-                  ? "Send one order per seller on WhatsApp. Payment and delivery are agreed directly with each seller."
-                  : "Envoyez une commande par vendeur sur WhatsApp. Le paiement et la livraison se règlent directement avec chaque vendeur."}
+                  ? "Send your entire cart to DealCity in one WhatsApp message. DealCity will help arrange payment and delivery."
+                  : "Envoyez tout votre panier à DealCity dans un seul message WhatsApp. DealCity vous accompagne pour le paiement et la livraison."}
               </p>
-              {[...groups.entries()].map(([id, group]) => {
-                const url = group[0].phone
-                  ? whatsappOrderUrl(group[0].phone, group, en)
-                  : null;
-                return (
-                  <div key={id} className="space-y-2 rounded-xl border p-3">
-                    <div className="flex justify-between gap-2 text-sm font-semibold">
-                      <span>{group[0].seller}</span>
-                      <span>
-                        {money(
-                          group.reduce(
-                            (sum, i) => sum + i.price * i.quantity,
-                            0,
-                          ),
-                        )}
-                      </span>
-                    </div>
-                    {url ? (
-                      <a
-                        href={url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="block rounded-xl bg-[#6ab344] p-3 text-center font-bold text-white"
-                      >
-                        {en ? "Send order" : "Commander"}
-                      </a>
-                    ) : (
-                      <p className="text-xs text-red-600">
-                        {en
-                          ? "Please remove and re-add these items to get the seller’s WhatsApp number."
-                          : "Retirez puis ajoutez à nouveau ces articles pour récupérer le numéro WhatsApp du vendeur."}
-                      </p>
-                    )}
-                  </div>
-                );
-              })}
+              {url && (
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block rounded-xl bg-[#6ab344] p-3 text-center font-bold text-white"
+                >
+                  {en ? "Order with DealCity" : "Commander auprès de DealCity"}
+                </a>
+              )}
             </div>
           )}
         </DialogContent>

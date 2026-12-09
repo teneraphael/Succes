@@ -33,21 +33,34 @@ export function sellerWhatsApp(post: ProductContact) {
   );
 }
 
+// All purchase requests go to DealCity, never to an individual seller.
+export const DEALCITY_WHATSAPP_NUMBER = "237687305263";
+
+export function createOrderReference() {
+  return (
+    "DC-" +
+    Date.now().toString(36).toUpperCase() +
+    "-" +
+    crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase()
+  );
+}
+
 export type WhatsAppOrderLine = {
   postId: string;
   title: string;
+  seller: string;
+  sellerId?: string;
   options: string;
   quantity: number;
   price: number;
 };
 export function whatsappOrderUrl(
-  phone: string,
   lines: WhatsAppOrderLine[],
+  reference: string,
   en = false,
 ) {
-  const number = cameroonWhatsAppNumber(phone);
   if (
-    !number ||
+    !reference ||
     !lines.length ||
     lines.some(
       (l) =>
@@ -62,6 +75,10 @@ export function whatsappOrderUrl(
     n.toLocaleString(en ? "en-GB" : "fr-FR") + " FCFA";
   const details = lines.flatMap((l, i) => [
     `${i + 1}. ${l.title}`,
+    `${en ? "Seller" : "Vendeur"} : ${l.seller || (en ? "Not specified" : "Non renseigné")}`,
+    ...(l.sellerId
+      ? [`${en ? "Seller ID" : "ID vendeur"} : ${l.sellerId}`]
+      : []),
     ...(l.options ? [l.options] : []),
     `${en ? "Quantity" : "Quantité"} : ${l.quantity}`,
     `${en ? "Unit price" : "Prix unitaire"} : ${money(l.price)}`,
@@ -73,6 +90,7 @@ export function whatsappOrderUrl(
     en
       ? "Hello! I would like to order on DealCity:"
       : "Bonjour ! Je souhaite commander sur DealCity :",
+    `${en ? "Order reference" : "Référence commande"} : ${reference}`,
     "",
     ...details,
     `Total : ${money(lines.reduce((sum, l) => sum + l.price * l.quantity, 0))}`,
@@ -81,11 +99,11 @@ export function whatsappOrderUrl(
       ? "Please confirm availability, delivery and payment arrangements. Thank you!"
       : "Merci de me confirmer la disponibilité et les modalités de livraison et de paiement.",
   ].join("\n");
-  return `https://wa.me/${number}?text=${encodeURIComponent(message)}`;
+  return `https://wa.me/${DEALCITY_WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
 }
 
 export function orderLine(
-  post: { id: string; content: string },
+  post: { id: string; content: string; user: Seller },
   quantity: number,
   price: number,
   options: string,
@@ -93,6 +111,8 @@ export function orderLine(
   return {
     postId: post.id,
     title: productTitle(post.content),
+    seller: post.user.displayName,
+    sellerId: post.user.id,
     quantity,
     price,
     options,

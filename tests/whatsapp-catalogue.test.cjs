@@ -4,11 +4,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
+const crypto = require('node:crypto');
 
 function load(file, mocks = {}) {
   const exports = {};
   const code = fs.readFileSync(path.join(__dirname, '..', 'src/lib', file + '.ts'), 'utf8');
-  vm.runInNewContext(ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { exports, require: name => mocks[name] ?? require(name) });
+  vm.runInNewContext(ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { exports, crypto, require: name => mocks[name] ?? require(name) });
   return exports;
 }
 const options = load('product-options');
@@ -27,21 +28,33 @@ test('uses publication WhatsApp first, then seller profile phone', () => {
   assert.equal(wa.sellerWhatsApp({ content: 'PRODUIT : Sac', user: { ...user, phoneNumber: null, whatsappUrl: 'https://wa.me/237699123456' } }), '237699123456');
 });
 
-test('formats a complete WhatsApp order with options, quantities, prices and product links', () => {
-  const line = wa.orderLine({ id: 'shoe', content: 'PRODUIT : Chaussures' }, 3, 5000, 'Couleur : Bleu · Taille : 42');
-  const url = new URL(wa.whatsappOrderUrl('699123456', [line, { ...line, postId: 'bag', title: 'Sac', quantity: 1 }]));
+test('routes a multi-seller cart to DealCity with a reference and seller identities', () => {
+  const line = wa.orderLine({ id: 'shoe', content: 'PRODUIT : Chaussures', user: { id: 'vendor-a', displayName: 'Boutique A', phoneNumber: '699123456' } }, 3, 5000, 'Couleur : Bleu · Taille : 42');
+  const other = wa.orderLine({ id: 'bag', content: 'PRODUIT : Sac', user: { id: 'vendor-b', displayName: 'Boutique B' } }, 1, 5000, '');
+  const reference = wa.createOrderReference();
+  assert.match(reference, /^DC-[A-Z0-9]+-[A-F0-9]{12}$/);
+  assert.notEqual(reference, wa.createOrderReference());
+  const url = new URL(wa.whatsappOrderUrl([line, other], reference));
   assert.equal(url.origin, 'https://wa.me');
-  assert.equal(url.pathname, '/237699123456');
+  assert.equal(url.pathname, '/237687305263');
   const message = url.searchParams.get('text');
+  assert.ok(message.includes(reference));
   assert.match(message, /Chaussures/);
+  assert.match(message, /Vendeur : Boutique A/);
+  assert.match(message, /ID vendeur : vendor-a/);
+  assert.match(message, /Vendeur : Boutique B/);
+  assert.match(message, /ID vendeur : vendor-b/);
+  assert.doesNotMatch(message, /699123456/);
   assert.match(message, /Couleur : Bleu · Taille : 42/);
   assert.match(message, /Quantité : 3/);
   assert.match(message, /15\s000 FCFA/);
   assert.match(message, /Total : 20\s000 FCFA/);
   assert.match(message, /https:\/\/dealcity.app\/posts\/shoe/);
   assert.match(message, /paiement/);
-  assert.equal(wa.whatsappOrderUrl('123', [line]), null);
-  assert.equal(wa.whatsappOrderUrl('699123456', [{ ...line, quantity: 0 }]), null);
+  assert.equal(new URL(wa.whatsappOrderUrl([other], reference, true)).pathname, '/237687305263');
+  assert.equal(wa.whatsappOrderUrl([], reference), null);
+  assert.equal(wa.whatsappOrderUrl([line], ''), null);
+  assert.equal(wa.whatsappOrderUrl([{ ...line, quantity: 0 }], reference), null);
 });
 
 test('category and product search combine and use valid categories only', () => {
