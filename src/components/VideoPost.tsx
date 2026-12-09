@@ -26,6 +26,7 @@ import BookmarkButton from "./posts/BookmarkButton";
 import PostMoreButton from "./posts/PostMoreButton";
 import Comments from "./comments/Comments";
 import OrderButton from "./commerce/OrderButton";
+import PublishedVariants, { usePublishedVariants } from "./commerce/PublishedVariants";
 import { productPrice } from "@/lib/product-options";
 import {
   Drawer,
@@ -131,8 +132,9 @@ export default function VideoPost({
     location,
   } = extractInfo(post?.content || "");
 
-  const currentPrice = post ? productPrice(post).toLocaleString("fr-FR") : "0";
-  const isAvailable = post?.variants?.length ? post.variants.some((v: any) => v.stock > 0) : (post?.stock ?? 1) > 0;
+  const variantSelection = usePublishedVariants(post);
+  const selected = variantSelection.selected;
+  const currentPrice = post ? (selected?.price ?? productPrice(post)).toLocaleString("fr-FR") : "0";
   const reviewsCount = post?._count?.comments || 0;
 
   const tryAutoplay = useCallback(() => {
@@ -480,6 +482,8 @@ export default function VideoPost({
           </div>
         )}
 
+        {post && <PublishedVariants post={post} selection={variantSelection} className="text-white" />}
+
         {/* Barre de progression (masquée pendant la lecture, visible uniquement en pause) */}
         {!isPlaying && (
           <input
@@ -615,7 +619,7 @@ export default function VideoPost({
               <Maximize className="size-4" />
             </button>
 
-            {post && <OrderButton post={post} />}
+            {post && <OrderButton post={post} selectedAttributes={selected?.combinations} />}
           </div>
         </div>
       </div>

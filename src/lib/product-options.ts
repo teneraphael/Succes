@@ -30,3 +30,25 @@ export function productTitle(content: string) {
 export function optionsLabel(combinations: Record<string, string>) {
   return Object.entries(combinations).map(([name, value]) => `${name} : ${value}`).join(" · ");
 }
+
+export type PublishedVariant = {
+  id: string;
+  combinations: unknown;
+  price: number | null;
+  stock: number;
+};
+
+export function publishedVariants(variants: PublishedVariant[] | null | undefined) {
+  return (variants ?? []).flatMap(variant => {
+    if (!variant.combinations || typeof variant.combinations !== "object" || Array.isArray(variant.combinations)) return [];
+    const entries = Object.entries(variant.combinations);
+    if (!entries.length || entries.some(([name, value]) => !name || typeof value !== "string" || !value)) return [];
+    if (!Number.isSafeInteger(variant.stock) || variant.stock < 0) return [];
+    return [{ ...variant, combinations: Object.fromEntries(entries) as Record<string, string> }];
+  });
+}
+
+export function selectedPublishedVariant(variants: ReturnType<typeof publishedVariants>, selectedId?: string | null) {
+  return variants.find(v => v.id === selectedId && v.stock > 0) ??
+    variants.find(v => v.stock > 0) ?? variants[0] ?? null;
+}

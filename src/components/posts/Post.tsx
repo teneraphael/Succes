@@ -14,6 +14,7 @@ import {
 import Image from "next/image";
 import VideoPost from "../VideoPost";
 import OrderButton from "../commerce/OrderButton";
+import PublishedVariants, { usePublishedVariants } from "../commerce/PublishedVariants";
 import { productPrice } from "@/lib/product-options";
 import Link from "next/link";
 import {
@@ -311,52 +312,9 @@ export default function Post({
     location,
   } = extractInfo(post.content);
 
-  const [
-    selectedAttributes,
-    setSelectedAttributes,
-  ] = useState<Record<string, string>>({});
-
-  const [activeVariant, setActiveVariant] = useState<any>(null);
-
-  useEffect(() => {
-    if (
-      post.attributes &&
-      post.attributes.length > 0
-    ) {
-      const initialSelection: Record<string, string> = {};
-
-      post.attributes.forEach((attr: any) => {
-        if (
-          attr.values &&
-          attr.values.length > 0
-        ) {
-          initialSelection[attr.name] = attr.values[0];
-        }
-      });
-
-      setSelectedAttributes(initialSelection);
-    }
-  }, [post.attributes]);
-
-  useEffect(() => {
-    if (
-      post.variants &&
-      post.variants.length > 0 &&
-      Object.keys(selectedAttributes).length > 0
-    ) {
-      const matched = post.variants.find(
-        (variant: any) => {
-          const combo = variant.combinations as Record<string, string>;
-
-          return Object.entries(selectedAttributes).every(
-            ([key, value]) => combo[key] === value,
-          );
-        },
-      );
-
-      setActiveVariant(matched || null);
-    }
-  }, [selectedAttributes, post.variants]);
+  const variantSelection = usePublishedVariants(post);
+  const activeVariant = variantSelection.selected;
+  const selectedAttributes = activeVariant?.combinations;
 
   useEffect(() => {
     const element = postRef.current;
@@ -408,10 +366,7 @@ export default function Post({
     };
   }, [post.id]);
 
-  const currentStock =
-    activeVariant !== null
-      ? activeVariant.stock
-      : post.variants?.length && Object.keys(selectedAttributes).length ? 0 : post.stock ?? 0;
+  const currentStock = activeVariant?.stock ?? post.stock ?? 0;
 
   const currentPrice =
     activeVariant !== null
@@ -577,10 +532,8 @@ export default function Post({
           audioUrl={finalAudioUrl}
           postId={post.id}
           thumbnailUrl={post.thumbnailUrl}
-          attributes={post.attributes || []}
-          selectedAttributes={selectedAttributes}
-          setSelectedAttributes={setSelectedAttributes}
         />
+        <PublishedVariants post={post} selection={variantSelection} className="px-4 py-2 bg-card" />
       </div>
 
       {/* Actions */}
@@ -666,9 +619,6 @@ function MediaPreviews({
   audioUrl,
   postId,
   thumbnailUrl,
-  attributes,
-  selectedAttributes,
-  setSelectedAttributes,
 }: any) {
   const router = useRouter();
 
@@ -765,53 +715,6 @@ function MediaPreviews({
               )}
             </div>
           )}
-        </div>
-      )}
-
-      {attributes && attributes.length > 0 && (
-        <div className="px-4 py-4 space-y-3 bg-card">
-          {attributes.map((attr: any) => (
-            <div
-              key={attr.id || attr.name}
-              className="space-y-2"
-            >
-              <div className="flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#4a90e2]" />
-                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-foreground/50">
-                  {attr.name}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                {attr.values.map((val: string) => {
-                  const isSelected = selectedAttributes[attr.name] === val;
-
-                  return (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-
-                        setSelectedAttributes((prev: any) => ({
-                          ...prev,
-                          [attr.name]: val,
-                        }));
-                      }}
-                      className={cn(
-                        "relative px-4 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all duration-200 border-2",
-                        isSelected
-                          ? "bg-[#4a90e2] text-white border-[#4a90e2] shadow-md shadow-[#4a90e2]/20 scale-105"
-                          : "bg-transparent text-muted-foreground border-border hover:border-[#4a90e2]/50 hover:text-[#4a90e2]",
-                      )}
-                    >
-                      {val}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
         </div>
       )}
     </div>
