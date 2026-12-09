@@ -12,9 +12,10 @@ export function usePost(postId: string) {
       kyInstance.get(`/api/posts/${postId}`).json<PostData>(),
     enabled: !!postId,
     // 🛡️ EMPÊCHE LE POST DE DISPARAÎTRE / SAUTER
-    staleTime: 1000 * 60 * 5, // Garde les données "fraîches" pendant 5 minutes
+    staleTime: 15000,
+    refetchInterval: 30000,
     gcTime: 1000 * 60 * 30,    // Garde en mémoire cache pendant 30 minutes
-    refetchOnWindowFocus: false, // Ne pas recharger si tu changes d'onglet
-    refetchOnReconnect: false,   // Ne pas recharger si la connexion revient
+    refetchOnWindowFocus: true, // Ne pas recharger si tu changes d'onglet
+    refetchOnReconnect: true,   // Ne pas recharger si la connexion revient
   });
 }

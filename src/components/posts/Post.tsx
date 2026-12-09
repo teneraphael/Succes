@@ -32,6 +32,7 @@ import UserTooltip from "../UserTooltip";
 import BookmarkButton from "./BookmarkButton";
 import PostMoreButton from "./PostMoreButton";
 import { useMediaQuery } from "@/hooks/use-media-query";
+import { usePost } from "@/hooks/use-post";
 import {
   Drawer,
   DrawerContent,
@@ -292,6 +293,12 @@ function InlineFollowButton({
   );
 }
 
+// A directly opened post needs a live inventory refresh just like the feed.
+export function LiveStockPost({post}: PostProps) {
+  const { data: latest } = usePost(post.id);
+  return <Post post={latest ? {...post,stock:latest.stock,variants:latest.variants} : post} />;
+}
+
 export default function Post({
   post,
   fullWidth = false,
@@ -367,7 +374,9 @@ export default function Post({
   }, [post.id]);
 
   const awaitingVariant = variantSelection.variants.length > 0 && !activeVariant;
-  const currentStock = activeVariant?.stock ?? post.stock ?? 0;
+  const currentStock = post.variants?.length
+    ? post.variants.reduce((sum: number, variant: {stock:number}) => sum + Math.max(0, variant.stock), 0)
+    : post.stock ?? 0;
 
   const currentPrice =
     activeVariant !== null
@@ -472,9 +481,7 @@ export default function Post({
           )}
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {awaitingVariant ? (
-              <span className="text-[10px] font-bold text-muted-foreground">{en ? "Choose a variant" : "Choisissez une variante"}</span>
-            ) : isAvailable ? (
+            {isAvailable ? (
               <span className="inline-flex text-[9px] font-black uppercase tracking-widest text-[#6ab344] bg-[#6ab344]/10 px-1.5 py-0.5 rounded-md border border-[#6ab344]/20">
                 {t.available} ({currentStock})
               </span>
