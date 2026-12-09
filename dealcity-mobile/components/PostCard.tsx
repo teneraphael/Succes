@@ -1,6 +1,6 @@
 import React from 'react';
 import { Alert, Image, Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import type { PublicPost } from '@/services/api';
+import { SITE_URL, type PublicPost } from '@/services/api';
 
 function titleFromContent(content: string) {
   return content.match(/PRODUIT\s*:\s*([^\n]+)/i)?.[1]?.trim() || content.split('\n')[0]?.trim() || 'Annonce DealCity';
@@ -9,19 +9,15 @@ function titleFromContent(content: string) {
 export default function PostCard({ post }: { post: PublicPost }) {
   const title = titleFromContent(post.content);
   const image = post.attachments?.find(media => media.type === 'IMAGE' && /^https?:\/\//.test(media.url));
-  const number = post.user?.phoneNumber?.replace(/\D/g, '');
   const price = post.price > 0 ? `${post.price.toLocaleString('fr-FR')} FCFA` : 'Prix à discuter';
 
-  const contact = async () => {
-    if (!number) {
-      Alert.alert('Contact indisponible', 'Ce vendeur n’a pas ajouté de numéro WhatsApp.');
-      return;
-    }
-    const message = `Bonjour, je suis intéressé(e) par votre annonce DealCity : ${title}. Le produit est-il toujours disponible ?`;
+  // Use the same product checkout as the main app, including variants,
+  // quantities, and DealCity's central WhatsApp recipient.
+  const order = async () => {
     try {
-      await Linking.openURL(`https://wa.me/${number}?text=${encodeURIComponent(message)}`);
+      await Linking.openURL(`${SITE_URL}/posts/${encodeURIComponent(post.id)}`);
     } catch {
-      Alert.alert('WhatsApp indisponible', 'Impossible d’ouvrir le contact sur cet appareil.');
+      Alert.alert('Commande indisponible', 'Impossible d’ouvrir le produit DealCity sur cet appareil.');
     }
   };
 
@@ -39,8 +35,8 @@ export default function PostCard({ post }: { post: PublicPost }) {
       <Text style={styles.price}>{price}</Text>
       {post.content && <Text numberOfLines={4} style={styles.description}>{post.content}</Text>}
       <Text style={styles.counts}>{post._count?.likes ?? 0} j’aime · {post._count?.comments ?? 0} commentaires</Text>
-      <TouchableOpacity accessibilityRole="button" style={styles.contact} onPress={() => void contact()}>
-        <Text style={styles.contactText}>Contacter sur WhatsApp</Text>
+      <TouchableOpacity accessibilityRole="button" style={styles.contact} onPress={() => void order()}>
+        <Text style={styles.contactText}>Commander</Text>
       </TouchableOpacity>
     </View>
   </View>;
