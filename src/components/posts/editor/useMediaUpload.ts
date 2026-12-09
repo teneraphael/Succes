@@ -3,11 +3,14 @@
 import { useToast } from "@/components/ui/use-toast";
 import { useUploadThing } from "@/lib/uploadthing";
 import { useState } from "react";
+import { mediaMimeType } from "@/lib/media-preview";
 import { v4 as uuidv4 } from "uuid";
 
 export interface Attachment {
   file: File;
   mediaId?: string;
+  previewUrl?: string;
+  thumbnailUrl?: string | null;
   isUploading: boolean;
   customId: string; // 🔥 Permet d'identifier le fichier de manière unique entre le client et le serveur
 }
@@ -24,17 +27,20 @@ export default function useMediaUpload() {
       // On génère un tableau d'objets contenant le fichier renommé et un customId unique
       const prepared = files.map((file) => {
         const extension = file.name.split(".").pop();
-        const prefix = file.type.startsWith("audio") ? "audio" : "attachment";
+        const type = mediaMimeType(file);
+        const prefix = type.startsWith("audio/") ? "audio" : "attachment";
         const customId = uuidv4();
         
         // On intègre le customId directement dans le nom du fichier lu par UploadThing
         const renamedFile = new File(
           [file],
           `${prefix}_${customId}.${extension}`,
-          { type: file.type }
+          { type }
         );
 
-        return { renamedFile, customId };
+        // Retain the original local file for preview (no dependency on the upload copy).
+        const previewFile = file.type === type ? file : new File([file], file.name, { type });
+        return { renamedFile, previewFile, customId };
       });
 
       const renamedFiles = prepared.map(p => p.renamedFile);
@@ -42,11 +48,11 @@ export default function useMediaUpload() {
       // On sépare les médias pour l'affichage de l'UI
       const newAttachments = prepared
         .filter(p => !p.renamedFile.type.startsWith("audio"))
-        .map(p => ({ file: p.renamedFile, isUploading: true, customId: p.customId }));
+        .map(p => ({ file: p.previewFile, isUploading: true, customId: p.customId }));
       
       const newAudio = prepared
         .filter(p => p.renamedFile.type.startsWith("audio"))
-        .map(p => ({ file: p.renamedFile, isUploading: true, customId: p.customId }))[0];
+        .map(p => ({ file: p.previewFile, isUploading: true, customId: p.customId }))[0];
 
       if (newAttachments.length > 0) {
         setAttachments((prev) => [...prev, ...newAttachments]);
@@ -75,6 +81,8 @@ export default function useMediaUpload() {
           return {
             ...a,
             mediaId: uploadResult.serverData.mediaId, // L'ID du média filigrané en BDD
+            previewUrl: uploadResult.serverData.previewUrl,
+            thumbnailUrl: uploadResult.serverData.thumbnailUrl,
             isUploading: false,
           };
         })
@@ -115,8 +123,12 @@ export default function useMediaUpload() {
       return;
     }
 
-    const audioFiles = files.filter(f => f.type.startsWith("audio"));
-    const mediaFiles = files.filter(f => !f.type.startsWith("audio"));
+    if (files.some(f => !mediaMimeType(f))) {
+      toast({ variant: "destructive", description: "Choisissez une photo, une vidéo ou un fichier audio compatible." });
+      return;
+    }
+    const audioFiles = files.filter(f => mediaMimeType(f).startsWith("audio/"));
+    const mediaFiles = files.filter(f => !mediaMimeType(f).startsWith("audio/"));
 
     if (attachments.length + mediaFiles.length > 10) {
       toast({
