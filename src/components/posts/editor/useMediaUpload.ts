@@ -2,7 +2,8 @@
 
 import { useToast } from "@/components/ui/use-toast";
 import { useUploadThing } from "@/lib/uploadthing";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { preparePhoto } from "@/lib/prepare-photo";
 import { mediaMimeType } from "@/lib/media-preview";
 import { v4 as uuidv4 } from "uuid";
 
@@ -18,6 +19,8 @@ export interface Attachment {
 export default function useMediaUpload() {
   const { toast } = useToast();
 
+  const preparing = useRef(false);
+  const [isPreparing, setIsPreparing] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [uploadProgress, setUploadProgress] = useState<number>();
   const [audioAttachment, setAudioAttachment] = useState<Attachment | null>(null);
@@ -26,7 +29,7 @@ export default function useMediaUpload() {
     onBeforeUploadBegin(files) {
       // On génère un tableau d'objets contenant le fichier renommé et un customId unique
       const prepared = files.map((file) => {
-        const extension = file.name.split(".").pop();
+        const extension = file.name.includes(".") ? file.name.split(".").pop() : undefined;
         const type = mediaMimeType(file);
         const prefix = type.startsWith("audio/") ? "audio" : "attachment";
         const customId = uuidv4();
@@ -34,7 +37,7 @@ export default function useMediaUpload() {
         // On intègre le customId directement dans le nom du fichier lu par UploadThing
         const renamedFile = new File(
           [file],
-          `${prefix}_${customId}.${extension}`,
+          `${prefix}_${customId}.${extension || (type === "image/heic" ? "heic" : type.split("/")[1] || "bin")}`,
           { type }
         );
 
@@ -114,8 +117,8 @@ export default function useMediaUpload() {
     },
   });
 
-  function handleStartUpload(files: File[]) {
-    if (isUploading) {
+  async function handleStartUpload(files: File[]) {
+    if (isUploading || preparing.current) {
       toast({
         variant: "destructive",
         description: "Un envoi est déjà en cours...",
@@ -146,8 +149,22 @@ export default function useMediaUpload() {
       return;
     }
 
+    preparing.current = true;
+    setIsPreparing(true);
     setUploadProgress(0);
-    void startUpload(files);
+    try {
+      // Decode sequentially instead of filling mobile memory with several
+      // full-resolution camera images at once.
+      const ready: File[] = [];
+      for (const file of files) ready.push(await preparePhoto(file));
+      await startUpload(ready);
+    } catch (error) {
+      setUploadProgress(undefined);
+      toast({variant:"destructive",description:error instanceof Error ? error.message : "Impossible de préparer cette photo."});
+    } finally {
+      preparing.current = false;
+      setIsPreparing(false);
+    }
   }
 
   function removeAttachment(customId: string) {
@@ -168,7 +185,7 @@ export default function useMediaUpload() {
     startUpload: handleStartUpload,
     attachments,
     audioAttachment,
-    isUploading,
+    isUploading: isUploading || isPreparing,
     uploadProgress,
     removeAttachment,
     removeAudio,

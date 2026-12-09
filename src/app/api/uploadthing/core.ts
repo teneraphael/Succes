@@ -3,7 +3,8 @@ import prisma from "@/lib/prisma";
 import { createUploadthing, FileRouter } from "uploadthing/next";
 import { UploadThingError, UTApi } from "uploadthing/server";
 import { MediaType } from "@prisma/client";
-import sharp from "sharp";
+import { normalizePhoto } from "@/lib/normalize-photo";
+import os from "os";
 import ffmpeg from "fluent-ffmpeg";
 import ffmpegInstaller from "@ffmpeg-installer/ffmpeg";
 import { videoPreview } from "@/lib/video-preview";
@@ -15,7 +16,7 @@ const f = createUploadthing();
 const utapi = new UTApi();
 
 // Dossier temporaire pour le rendu des filigranes vidéo
-const TEMP_DIR = path.join(process.cwd(), "public/uploads/temp");
+const TEMP_DIR = path.join(os.tmpdir(), "dealcity-media");
 // Chemin absolu vers ton logo officiel dans le dossier public
 const LOGO_PATH = path.join(process.cwd(), "public", "logo.png");
 
@@ -24,7 +25,7 @@ async function processMediaWithLogoWatermark(
   fileUrl: string,
   fileType: string,
   fileName: string,
-): Promise<{ buffer: Buffer; cleanUp?: () => Promise<void> }> {
+): Promise<{ buffer: Buffer; cleanUp?: () => Promise<void>; type?: string; extension?: string }> {
   // Petite pause de sécurité de 300ms pour s'assurer que le fichier initial est totalement accessible sur le cloud
   await new Promise((resolve) => setTimeout(resolve, 500));
 
@@ -38,41 +39,19 @@ async function processMediaWithLogoWatermark(
   const arrayBuffer = await response.arrayBuffer();
   const buffer = Buffer.from(arrayBuffer);
 
-  await fs.mkdir(TEMP_DIR, { recursive: true });
   const uniqueId = `${Date.now()}-${Math.round(Math.random() * 1e4)}`;
 
-  // Vérification de sécurité : le logo officiel doit exister pour appliquer le traitement
-  try {
-    await fs.access(LOGO_PATH);
-  } catch {
-    console.error(
-      `⚠️ Logo introuvable à l'emplacement réglementaire : ${LOGO_PATH}. Sauvegarde du fichier brut sans filigrane.`,
-    );
-    return { buffer };
-  }
-
-  // --- TRAITEMENT IMAGE ---
+  // Images always pass through a real decoder, even if the logo is absent.
   if (fileType.startsWith("image/")) {
-    // Redimensionne proprement le logo à 180px pour une visibilité accrue et applique une opacité de 70%
-    const resizedLogoBuffer = await sharp(LOGO_PATH)
-      .resize({ width: 180, fit: "inside" })
-      .ensureAlpha(0.7)
-      .toBuffer();
-
-    const processedBuffer = await sharp(buffer)
-      .composite([
-        {
-          input: resizedLogoBuffer,
-          gravity: "southeast", // Position : En bas à droite de la photo du produit
-        },
-      ])
-      .toBuffer();
-
-    return { buffer: processedBuffer };
+    const logo = await fs.readFile(LOGO_PATH).catch(() => undefined);
+    return normalizePhoto(buffer, logo);
   }
+
+  try { await fs.access(LOGO_PATH); } catch { return { buffer }; }
 
   // --- TRAITEMENT VIDÉO ---
   if (fileType.startsWith("video/")) {
+    await fs.mkdir(TEMP_DIR, { recursive: true });
     const ext = path.extname(fileName) || ".mp4";
     const tempInputPath = path.join(TEMP_DIR, `in-${uniqueId}${ext}`);
     const tempOutputPath = path.join(TEMP_DIR, `out-${uniqueId}${ext}`);
@@ -198,7 +177,7 @@ export const fileRouter = {
 
   // --- UPLOAD STUDIO (MULTIMÉDIA FILIGRANÉ AVEC TON LOGO PROPRE) ---
   attachment: f({
-    image: { maxFileSize: "16MB", maxFileCount: 10 },
+    image: { maxFileSize: "64MB", maxFileCount: 10 },
     video: { maxFileSize: "512MB", maxFileCount: 5 },
     audio: { maxFileSize: "32MB", maxFileCount: 1 },
   })
@@ -209,6 +188,8 @@ export const fileRouter = {
     })
     .onUploadComplete(async ({ file }) => {
       let detectedType: MediaType;
+      let processed: { buffer: Buffer; cleanUp?: () => Promise<void>; type?: string; extension?: string } | undefined;
+      let uploadedReplacement = false;
       let finalUrl = file.ufsUrl.replace(
         `/b/`,
         `/a/${process.env.NEXT_PUBLIC_UPLOADTHING_APP_ID}/`,
@@ -226,48 +207,22 @@ export const fileRouter = {
       if (detectedType === "IMAGE" || detectedType === "VIDEO") {
         try {
           // 1. Appliquer le filigrane image/vidéo à partir de ton logo.png
-          const { buffer: processedBuffer, cleanUp } =
-            await processMediaWithLogoWatermark(
-              file.ufsUrl,
-              file.type,
-              file.name,
-            );
-
-          // 2. Transformer le buffer traité en Uint8Array pour satisfaire le type BlobPart du constructeur File Web
-          const uploadFile = new File(
-            [new Uint8Array(processedBuffer)],
-            file.name,
-            { type: file.type },
-          );
-
-          // 3. Envoyer la version modifiée finale vers les serveurs cloud d'UploadThing
+          processed = await processMediaWithLogoWatermark(file.ufsUrl,file.type,file.name);
+          const name = processed.extension ? file.name.replace(/\.[^.]+$/, "") + "." + processed.extension : file.name;
+          const uploadFile = new File([new Uint8Array(processed.buffer)],name,{type:processed.type ?? file.type});
           const uploadResponse = await utapi.uploadFiles(uploadFile);
-
-          if (uploadResponse.data) {
-            // 4. Supprimer le fichier d'origine brut pour éviter de saturer ton espace de stockage
-            const originalKey = file.ufsUrl.split("/b/")[1];
-            if (originalKey) {
-              await utapi
-                .deleteFiles(originalKey)
-                .catch((e) =>
-                  console.error("Erreur suppression du doublon brut :", e),
-                );
-            }
-
-            // 5. Récupérer l'URL finale optimisée et marquée
-            finalUrl = uploadResponse.data.ufsUrl.replace(
-              `/b/`,
-              `/a/${process.env.NEXT_PUBLIC_UPLOADTHING_APP_ID}/`,
-            );
-          }
-
-          // Nettoyage complet des résidus vidéo sur le serveur local
-          if (cleanUp) await cleanUp();
+          if (!uploadResponse.data) throw new Error("Échec de l’envoi de la version compatible.");
+          finalUrl = uploadResponse.data.ufsUrl;
+          uploadedReplacement = true;
         } catch (error) {
-          console.error(
-            "Échec du traitement du filigrane, sauvegarde sécurisée du fichier d'origine :",
-            error,
-          );
+          console.error("Traitement média impossible :", error);
+          if (detectedType === "IMAGE") {
+            // Do not create a database record for an undecodable or badly
+            // converted image; the client can retry without publishing it.
+            throw new UploadThingError("Photo illisible ou format non pris en charge. Réessayez avec une photo JPEG, PNG ou HEIC valide.");
+          }
+        } finally {
+          if (processed?.cleanUp) await processed.cleanUp();
         }
       }
 
@@ -298,6 +253,10 @@ export const fileRouter = {
           ...(thumbnailUrl && { settings: { thumbnailUrl } }),
         },
       });
+
+      // Keep the input intact until the compatible image is stored AND its
+      // database record exists. Delete only this upload, not the user's file.
+      if (uploadedReplacement) await utapi.deleteFiles(file.key).catch(e=>console.error("Nettoyage du fichier temporaire :",e));
 
       // 🔥 CRUCIAL : On renvoie le mediaId au client pour alimenter l'état local dans useMediaUpload
       return { mediaId: media.id, previewUrl: finalUrl, thumbnailUrl: thumbnailUrl ?? null };
