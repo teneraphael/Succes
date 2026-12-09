@@ -8,9 +8,9 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { useDropzone } from "@uploadthing/react";
 import {
-  Camera, Loader2, X,
+  Camera, X,
   Tag, Banknote, Sparkles, Zap,
-  SlidersHorizontal, Check, Type, Plus, MapPin, Building2, Sliders,
+  Plus, MapPin, Building2, Sliders,
 } from "lucide-react";
 import { useRef, useState, useEffect, useMemo } from "react";
 import { useSubmitPostMutation } from "./mutations";
@@ -18,6 +18,7 @@ import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui/use-toast";
 import "./styles.css";
 import useMediaUpload from "./useMediaUpload";
+import AttachmentStudio from "./AttachmentStudio";
 import {
   Select, SelectContent, SelectItem,
   SelectTrigger, SelectValue,
@@ -296,7 +297,8 @@ export default function PostEditor() {
     priceType.trim() !== "" &&
     (attributeRows.length > 0 ? validVariants : stock.trim() !== "" && Number.isInteger(Number(stock)) && Number(stock) >= 0) &&
     city.trim() !== "" &&
-    neighborhood.trim() !== "";
+    neighborhood.trim() !== "" &&
+    attachments.every(a => !!a.mediaId && !a.isUploading);
 
   function onSubmit() {
     if (!isFormValid) return;
@@ -535,9 +537,9 @@ export default function PostEditor() {
 
       {!!attachments.length && (
         <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 md:grid-cols-4">
-          {attachments.map((attachment: any) => (
+          {attachments.map((attachment) => (
             <AttachmentStudio
-              key={attachment.file.name}
+              key={attachment.customId}
               attachment={attachment}
               onRemove={() => removeAttachment(attachment.customId)}
             />
@@ -574,133 +576,6 @@ export default function PostEditor() {
           {t.publish_product}
         </LoadingButton>
       </div>
-    </div>
-  );
-}
-
-function AttachmentStudio({ attachment, onRemove }: any) {
-  const [src, setSrc] = useState("");
-  const [isEditing, setIsEditing] = useState(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const [duration, setDuration] = useState(0);
-  const [settings, setSettings] = useState({
-    brightness: 100,
-    videoStart: 0,
-    videoEnd: 10,
-    overlayText: "",
-  });
-
-  useEffect(() => {
-    const objectUrl = URL.createObjectURL(attachment.file);
-    setSrc(objectUrl);
-    return () => URL.revokeObjectURL(objectUrl);
-  }, [attachment.file]);
-
-  const isVideo = attachment.file.type.startsWith("video");
-  const filterStyle = { filter: `brightness(${settings.brightness}%)` };
-
-  useEffect(() => {
-    if (isVideo && videoRef.current) {
-      const v = videoRef.current;
-      const handleTimeUpdate = () => {
-        if (v.currentTime >= settings.videoEnd) v.currentTime = settings.videoStart;
-      };
-      v.addEventListener("timeupdate", handleTimeUpdate);
-      return () => v.removeEventListener("timeupdate", handleTimeUpdate);
-    }
-  }, [isVideo, settings.videoStart, settings.videoEnd]);
-
-  return (
-    <div className="flex flex-col gap-2">
-      <div className={cn(
-        "relative group rounded-2xl overflow-hidden border border-border/40 bg-black aspect-[3/4] shadow-sm transition-all",
-        attachment.isUploading && "opacity-50",
-      )}>
-        {attachment.file.type.startsWith("image") ? (
-          <img src={src} style={filterStyle} className="w-full h-full object-cover" alt="Preview" />
-        ) : (
-          <video
-            ref={videoRef} src={src} style={filterStyle}
-            className="w-full h-full object-cover"
-            muted autoPlay loop
-            onLoadedMetadata={(e) => {
-              const d = Math.floor(e.currentTarget.duration);
-              setDuration(d);
-              setSettings((prev) => ({ ...prev, videoEnd: d }));
-            }}
-          />
-        )}
-
-        {settings.overlayText && (
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none p-4 text-center">
-            <span className="bg-black/70 backdrop-blur-sm px-3 py-1 text-white font-black uppercase text-xs border-2 border-white tracking-wide italic">
-              {settings.overlayText}
-            </span>
-          </div>
-        )}
-
-        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-3">
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); setIsEditing(!isEditing); }}
-            className="p-2.5 bg-white text-black rounded-full hover:scale-110 transition shadow-lg"
-          >
-            {isEditing ? <Check size={16} /> : <SlidersHorizontal size={16} />}
-          </button>
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); onRemove(); }}
-            className="p-2.5 bg-red-500 text-white rounded-full hover:scale-110 transition shadow-lg"
-          >
-            <X size={16} />
-          </button>
-        </div>
-
-        {attachment.isUploading && (
-          <div className="absolute inset-0 flex items-center justify-center bg-background/20 backdrop-blur-[2px]">
-            <Loader2 className="animate-spin text-[#4a90e2]" />
-          </div>
-        )}
-      </div>
-
-      {isEditing && (
-        <div className="p-3 bg-[#f8faff] dark:bg-zinc-900 rounded-2xl space-y-3 border border-[#4a90e2]/10">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-1 text-[9px] font-black uppercase text-muted-foreground">
-              <Type size={10} /> Texte
-            </div>
-            <input
-              type="text"
-              placeholder="TEXTE..."
-              value={settings.overlayText}
-              onChange={(e) => setSettings({ ...settings, overlayText: e.target.value.toUpperCase() })}
-              className="w-full bg-background border border-border/40 rounded-xl p-2 text-[10px] font-bold outline-none"
-            />
-          </div>
-
-          {isVideo && (
-            <div className="space-y-2 border-t border-border/40 pt-2">
-              <div className="text-[9px] font-black uppercase text-[#4a90e2]">Decouper</div>
-              <input type="range" min="0" max={duration} value={settings.videoStart}
-                onChange={(e) => setSettings({ ...settings, videoStart: parseInt(e.target.value) })}
-                className="w-full h-1 accent-[#4a90e2]"
-              />
-              <input type="range" min="1" max={duration} value={settings.videoEnd}
-                onChange={(e) => setSettings({ ...settings, videoEnd: parseInt(e.target.value) })}
-                className="w-full h-1 accent-[#4a90e2]"
-              />
-            </div>
-          )}
-
-          <div className="border-t border-border/40 pt-2 space-y-1">
-            <span className="text-[9px] font-black uppercase text-muted-foreground">Luminosite</span>
-            <input type="range" min="50" max="150" value={settings.brightness}
-              onChange={(e) => setSettings({ ...settings, brightness: parseInt(e.target.value) })}
-              className="w-full h-1 rounded-full accent-[#4a90e2]"
-            />
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -1,7 +1,6 @@
 "use client";
 
-import { MapPin, ChevronDown, X, Search, ShoppingBag } from "lucide-react";
-import { useState, useEffect } from "react";
+import { MapPin, ChevronDown, X, ShoppingBag } from "lucide-react";
 import { POST_CATEGORIES } from "@/lib/post-categories";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 
@@ -145,8 +144,6 @@ export function CityNeighborhoodFilter({ facets = [] }: { facets?: { name: strin
   const category = searchParams.get("category") || "";
   const product = searchParams.get("product") || "";
   const variant = searchParams.get("variant") || "";
-  const [draft, setDraft] = useState(product);
-  useEffect(() => setDraft(product), [product]);
 
   const currentCity = searchParams.get("city") || "";
   const currentNeighborhood = searchParams.get("neighborhood") || "";
@@ -238,11 +235,7 @@ export function CityNeighborhoodFilter({ facets = [] }: { facets?: { name: strin
           <option value="">Toutes les catégories</option>
           {POST_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
         </select>
-        <form className="flex min-w-0 flex-1 items-center rounded-xl border bg-background" onSubmit={e => { e.preventDefault(); updateParams({ product: draft.trim() || null }); }}>
-          <input aria-label="Rechercher un produit" placeholder="Rechercher un produit" maxLength={100} value={draft} onChange={e => setDraft(e.target.value)} className="min-w-0 flex-1 bg-transparent px-3 py-2 text-xs" />
-          <button type="submit" aria-label="Rechercher" className="p-2 text-[#3a81f3]"><Search className="size-4" /></button>
-        </form>
-        {(category || product || variant) && <button type="button" onClick={() => { setDraft(""); updateParams({ category: null, product: null, variant: null }); }} className="rounded-xl px-2 py-2 text-xs text-red-500" aria-label="Effacer les filtres produits"><X className="size-4" /></button>}
+        {(category || product || variant) && <button type="button" onClick={() => updateParams({ category: null, product: null, variant: null })} className="rounded-xl px-2 py-2 text-xs text-red-500" aria-label="Effacer les filtres produits"><X className="size-4" /></button>}
       </div>
       {(facets.length > 0 || variant) && <select aria-label="Variante du produit" value={variant}
         onChange={e => updateParams({ variant: e.target.value || null })}

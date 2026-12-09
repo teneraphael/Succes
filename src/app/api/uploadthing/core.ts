@@ -300,7 +300,7 @@ export const fileRouter = {
       });
 
       // 🔥 CRUCIAL : On renvoie le mediaId au client pour alimenter l'état local dans useMediaUpload
-      return { mediaId: media.id };
+      return { mediaId: media.id, previewUrl: finalUrl, thumbnailUrl: thumbnailUrl ?? null };
     }),
 } satisfies FileRouter;
 
