@@ -23,7 +23,7 @@ npx prisma migrate deploy
 
 La migration `20261005000000_auth_rate_limits` crée seulement la table des compteurs et son index. Elle ne supprime pas de données. Les variables PostgreSQL habituelles du projet sont requises. Ne pas démarrer la nouvelle version sans cette table : les actions de connexion et de réinitialisation échoueront volontairement plutôt que de désactiver les protections.
 
-La migration n’a pas été appliquée à la base de production pendant cette intervention. Aucun compte réel n’a été créé, aucun mot de passe réel n’a été changé.
+La migration n’avait pas été appliquée à la base de production pendant la revue initiale. Pour les bases anciennes, la réparation du 9 décembre ajoute le modèle Prisma et initialise la table et son index à la première tentative si PostgreSQL retourne précisément `42P01` (table absente), sous verrou transactionnel. Cette réparation ne contourne jamais le compteur : toute erreur de permission ou de connexion bloque encore l’authentification. Une fois la structure vérifiée, si la migration historique n’est pas enregistrée dans l’historique Prisma, la marquer comme appliquée avec `npx prisma migrate resolve --applied 20261005000000_auth_rate_limits` avant un futur migrate deploy. Ne pas réinitialiser la base.
 
 ## Vérifications et limites
 
